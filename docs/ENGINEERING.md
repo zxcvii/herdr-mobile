@@ -796,8 +796,21 @@ copying when opened; a bigger one waits for a tap, because a long copy over the
 radio is the person's to start. Not measured on a phone: copy speed over a mobile
 link, the player's codecs (Android decides: `mkv` and `avi` may be refused, which
 the card says and offers the share sheet for), and playback while the app is in
-the background (it pauses). Saving into the Downloads folder would need native
-MediaStore code, which this app has none of: the share sheet is the way out.
+the background (it pauses).
+
+A file is kept where the person wants through Android's own document picker
+(`ACTION_CREATE_DOCUMENT`), not MediaStore: `data/services/phone_save.dart` asks
+`MainActivity` (`dev.herdrmobile/save`) for a destination, and only then copies
+the staged file into it, on a background thread. The order is the design: the
+picker never opens onto a partial file, the URI grant is used at once, and a
+cancel costs nothing before the write. Two costs come with it — a second
+disk-to-disk pass (a 500 MB video needs its size free twice, which the
+out-of-space words name), and one more file manager that can be missing on a
+ROM (`noPicker`). The save path was walked on a phone (picker, write, toast);
+out-of-space, a second SD card and a ROM with no file manager were not measured,
+and the last one is a fake-channel test only. The share sheet stays the way out
+to another app; it cannot save to a folder, because stock Android's Files app
+registers no `ACTION_SEND` filter.
 
 ### One attach sheet
 

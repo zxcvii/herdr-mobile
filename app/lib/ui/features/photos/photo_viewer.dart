@@ -189,7 +189,7 @@ class PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderState
       context,
       actions: [
         SheetAction(
-          label: 'Save to phone',
+          label: 'Save to gallery',
           icon: LucideIcons.download,
           unavailable: entry.bytes == null ? 'Available once the picture has loaded' : null,
           onTap: () => unawaited(_run(context, model.save)),

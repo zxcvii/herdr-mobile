@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../../data/models/remote_file.dart';
+import '../../../data/services/phone_save.dart';
 import '../../../data/services/photo_export.dart';
 import '../../../data/services/remote_file_staging.dart';
 import '../../../data/services/remote_files.dart';
@@ -18,11 +19,12 @@ typedef CopyResult = ({bool done, String? problem});
 /// One copy at a time (a second ask joins the one running); the viewer owns it,
 /// and leaving the viewer stops the copy.
 class FileCopyModel extends ChangeNotifier {
-  FileCopyModel({required this._files, required this._staging, required this._export});
+  FileCopyModel({required this._files, required this._staging, required this._export, required this._saver});
 
   final RemoteFiles _files;
   final RemoteFileStaging _staging;
   final PhotoExport _export;
+  final FileSaver _saver;
 
   CopyPhase _phase = CopyPhase.idle;
   var _written = 0;
@@ -115,8 +117,26 @@ class FileCopyModel extends ChangeNotifier {
   /// Puts the copy of the video [stat] in the gallery, making it first.
   Future<CopyResult> saveVideo(RemoteStat stat) => _hand(stat, _export.saveVideoToGallery);
 
-  /// A hand-off is under way (the copy is done and the share sheet or the
-  /// gallery has it, or is being asked).
+  /// Puts the copy of [stat] in a folder the person picks in Android's own
+  /// document picker, making the copy first. The folder is the name the picker
+  /// showed, for the sentence that follows.
+  Future<SaveResult> saveToPhone(RemoteStat stat) async {
+    // One save at a time: a second tap while the picker is open would ask twice.
+    if (_handing) return (saved: false, problem: null, folder: null);
+    _handing = true;
+    _notify();
+    try {
+      final file = await copy(stat);
+      if (file == null) return (saved: false, problem: _failure, folder: null);
+      return await _saver.saveToFolder(file, name: stat.name);
+    } finally {
+      _handing = false;
+      _notify();
+    }
+  }
+
+  /// A hand-off is under way (the copy is done and the share sheet, the gallery
+  /// or the document picker has it, or is being asked).
   bool get handing => _handing;
   var _handing = false;
 

@@ -37,15 +37,20 @@ class VideoView extends StatefulWidget {
     required this.onShare,
     required this.onSave,
     required this.controllerFor,
+    this.onSaveToPhone,
     this.canSave = true,
   });
 
   final RemoteStat stat;
   final FileType type;
 
-  /// Share or save the copy, which the screen does (it owns the toasts).
+  /// Share the copy, save it to the gallery, and keep it in a folder the person
+  /// picks: the screen does all three (it owns the toasts).
   final VoidCallback onShare;
   final VoidCallback onSave;
+
+  /// Null when the app does not know the file's size (the copy comes first).
+  final VoidCallback? onSaveToPhone;
 
   /// Makes the player; a test hands in one that needs no platform.
   final VideoControllerFor controllerFor;
@@ -147,12 +152,20 @@ class _VideoViewState extends State<VideoView> with WidgetsBindingObserver {
         onToggle: () => _toggle(video),
         onShare: widget.onShare,
         onSave: onSave,
+        onSaveToPhone: widget.onSaveToPhone,
         busy: copy.handing,
       );
     }
     if (copy.running) return _Copying(stat: widget.stat, copy: copy, willPlay: _starting);
     if (video != null) return const Center(child: BusySpinner(size: IconSize.lead));
-    if (_cannotPlay) return _CannotPlay(onShare: widget.onShare, onSave: onSave, busy: copy.handing);
+    if (_cannotPlay) {
+      return _CannotPlay(
+        onShare: widget.onShare,
+        onSave: onSave,
+        onSaveToPhone: widget.onSaveToPhone,
+        busy: copy.handing,
+      );
+    }
     if (copy.phase == CopyPhase.failed) {
       return _CopyFailed(message: copy.failure ?? '', onRetry: () => unawaited(_start()));
     }
@@ -307,10 +320,11 @@ class _CopyFailed extends StatelessWidget {
 /// The video is on the phone, and the phone's player refused it (a codec it
 /// does not have): the way out is another app, or the gallery.
 class _CannotPlay extends StatelessWidget {
-  const _CannotPlay({required this.onShare, required this.onSave, required this.busy});
+  const _CannotPlay({required this.onShare, required this.onSave, required this.onSaveToPhone, required this.busy});
 
   final VoidCallback onShare;
   final VoidCallback? onSave;
+  final VoidCallback? onSaveToPhone;
 
   /// A share or a save is under way: the buttons wait for it.
   final bool busy;
@@ -328,10 +342,21 @@ class _CannotPlay extends StatelessWidget {
               'Android couldn\u2019t open it, usually because of its format. Share it to open it in a player that can.',
         ),
         const SizedBox(height: Gap.lg),
+        if (onSaveToPhone != null) ...[
+          AppButton(
+            label: 'Save to phone\u2026',
+            icon: LucideIcons.folderDown,
+            expand: true,
+            loading: busy,
+            onPressed: onSaveToPhone,
+          ),
+          const SizedBox(height: Gap.sm),
+        ],
         AppButton(
-          label: 'Share or save\u2026',
+          label: 'Share\u2026',
           icon: LucideIcons.share2,
           expand: true,
+          kind: onSaveToPhone == null ? AppButtonKind.primary : AppButtonKind.secondary,
           loading: busy,
           onPressed: onShare,
         ),
@@ -358,6 +383,7 @@ class _Player extends StatelessWidget {
     required this.onToggle,
     required this.onShare,
     required this.onSave,
+    required this.onSaveToPhone,
     required this.busy,
   });
 
@@ -365,6 +391,7 @@ class _Player extends StatelessWidget {
   final VoidCallback onToggle;
   final VoidCallback onShare;
   final VoidCallback? onSave;
+  final VoidCallback? onSaveToPhone;
   final bool busy;
 
   @override
@@ -387,10 +414,20 @@ class _Player extends StatelessWidget {
           right: Gap.gutter,
           bottom: Gap.md + MediaQuery.paddingOf(context).bottom,
         ),
-        // Stacked: two labels side by side are cut at a narrow phone or a large text size.
+        // Stacked: labels side by side are cut at a narrow phone or a large text size.
         child: Column(
           spacing: Gap.sm,
           children: [
+            if (onSaveToPhone != null)
+              AppButton(
+                label: 'Save to phone\u2026',
+                icon: LucideIcons.folderDown,
+                kind: AppButtonKind.secondary,
+                compact: true,
+                expand: true,
+                loading: busy,
+                onPressed: onSaveToPhone,
+              ),
             if (onSave != null)
               AppButton(
                 label: 'Save to gallery',
@@ -402,7 +439,7 @@ class _Player extends StatelessWidget {
                 onPressed: onSave,
               ),
             AppButton(
-              label: 'Share or save\u2026',
+              label: 'Share\u2026',
               icon: LucideIcons.share2,
               kind: AppButtonKind.secondary,
               compact: true,

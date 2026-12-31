@@ -4,6 +4,17 @@ What changed for the person using herdr mobile, newest first. Versions follow
 `0.1.x` patch releases; each section is the release notes of its GitHub
 release.
 
+## [Unreleased]
+
+- `Save to phone…` in `File options` keeps a file from a machine in a folder
+  you pick in Android's own dialog, Downloads first, and the toast names the
+  folder. The copy to the phone is made first, so closing the dialog costs
+  nothing and a file whose size is not known says why it cannot be saved yet.
+  Saving a video to the gallery, and handing a file to another app through
+  `Share…`, work as before. The photo viewer's save row now says
+  `Save to gallery`, the same words the video card uses, so it cannot be
+  mistaken for the folder save.
+
 ## [0.1.86] - 2026-12-20
 
 ### The pairing QR scans on any terminal

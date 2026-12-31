@@ -17,7 +17,9 @@ import 'package:herdr_mobile/ui/features/files/markdown_view.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'support/fake_fs.dart';
+import 'support/fake_staging.dart';
 import 'support/files_support.dart';
+import 'support/save_support.dart';
 import 'support/shot.dart' show loadAppFonts;
 
 Future<void> _pump(WidgetTester tester, Widget home) async {
@@ -38,7 +40,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-FileViewerScreen _viewer(FakeFs fs, String path, {int? line}) => FileViewerScreen(
+FileViewerScreen _viewer(FakeFs fs, String path, {int? line, FakeSaver? saver}) => FileViewerScreen(
   machine: machineWithFiles(fs),
   stat: RemoteStat(
     path: path,
@@ -47,6 +49,8 @@ FileViewerScreen _viewer(FakeFs fs, String path, {int? line}) => FileViewerScree
     modified: fs.nodes[path]!.modified,
   ),
   line: line,
+  saver: saver,
+  staging: FakeStaging(),
 );
 
 /// Captures what the app puts on the clipboard.
@@ -582,6 +586,70 @@ void main() {
       await _settle(tester);
 
       expect(find.textContaining('Couldn’t copy'), findsOneWidget);
+    });
+
+    testWidgets('File options saves the open file into the folder the person picks', (tester) async {
+      final saver = FakeSaver();
+      await _pump(tester, _viewer(projectFs(), '/home/dev/herdr-mobile/pubspec.yaml', saver: saver));
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('File options'));
+      await _settle(tester);
+      expect(find.text('Save to phone\u2026'), findsOneWidget);
+      expect(find.text('Share\u2026'), findsOneWidget);
+
+      await tester.tap(find.text('Save to phone\u2026'));
+      await _settle(tester);
+
+      expect(saver.names, ['pubspec.yaml']);
+      expect(find.text('Saved to Download'), findsOneWidget);
+    });
+
+    testWidgets('a save that cannot write says why, and the file stays open', (tester) async {
+      final saver = FakeSaver()..answer = (saved: false, problem: 'The phone is out of space.', folder: null);
+      await _pump(tester, _viewer(projectFs(), '/home/dev/herdr-mobile/pubspec.yaml', saver: saver));
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('File options'));
+      await _settle(tester);
+      await tester.tap(find.text('Save to phone\u2026'));
+      await _settle(tester);
+
+      expect(find.text('The phone is out of space.'), findsOneWidget);
+      expect(find.byType(FileViewerScreen), findsOneWidget);
+    });
+
+    testWidgets('a folder the picker cannot name still confirms the save, without inventing one', (tester) async {
+      final saver = FakeSaver()..answer = (saved: true, problem: null, folder: null);
+      await _pump(tester, _viewer(projectFs(), '/home/dev/herdr-mobile/pubspec.yaml', saver: saver));
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('File options'));
+      await _settle(tester);
+      await tester.tap(find.text('Save to phone\u2026'));
+      await _settle(tester);
+
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.textContaining('Saved to'), findsNothing, reason: 'no folder was named by the phone');
+    });
+
+    testWidgets('a file whose size the app does not know keeps the save row, dimmed, saying why', (tester) async {
+      final fs = projectFs();
+      await _pump(
+        tester,
+        FileViewerScreen(
+          machine: machineWithFiles(fs),
+          stat: const RemoteStat(path: '/home/dev/herdr-mobile/pubspec.yaml', kind: RemoteEntryKind.file, size: null),
+          saver: FakeSaver(),
+        ),
+      );
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('File options'));
+      await _settle(tester);
+
+      expect(find.text('Save to phone\u2026'), findsOneWidget);
+      expect(find.text('Available once its size is known'), findsOneWidget);
     });
 
     testWidgets('an empty file says so and offers no copy', (tester) async {

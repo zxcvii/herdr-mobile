@@ -5,15 +5,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.view.View
 import android.view.ViewTreeObserver
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.dexterous.flutterlocalnotifications.ForegroundService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 
 /**
  * Flutter syncs the keyboard's animation with the window's insets from API 30
@@ -23,7 +28,16 @@ import java.io.File
  */
 private val engineSubtractsNavigationBar = Build.VERSION.SDK_INT in 30..34
 
+/** What the save dialog's answer comes back as, and nobody else's. */
+private const val saveRequest = 0x5A4E
+
 class MainActivity : FlutterActivity() {
+    /**
+     * The save dialog `dev.herdrmobile/save` is waiting on: one at a time, and
+     * answered when the person comes back from Android's own document picker.
+     */
+    private var pendingSave: MethodChannel.Result? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!engineSubtractsNavigationBar) return
@@ -37,6 +51,26 @@ class MainActivity : FlutterActivity() {
     override fun onPostResume() {
         super.onPostResume()
         if (engineSubtractsNavigationBar) layoutBehindNavigationBar()
+    }
+
+    /**
+     * Android's document picker answers here. `FlutterActivity` is a plain
+     * `Activity` (not a `ComponentActivity`), so the newer result registry is
+     * out of reach and this door is the one it has; the embedding's own plugins
+     * use it too, hence `super` first.
+     */
+    @Deprecated("FlutterActivity has no activity result registry to use instead.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != saveRequest) return
+        val waiting = pendingSave ?: return
+        pendingSave = null
+        val picked = data?.data
+        if (resultCode != RESULT_OK || picked == null) {
+            waiting.success(null)
+        } else {
+            waiting.success(mapOf("uri" to picked.toString(), "name" to folderNameOf(picked)))
+        }
     }
 
     /**
@@ -76,6 +110,14 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.herdrmobile/save")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pick" -> pickSaveFolder(call.argument<String>("name"), result)
+                    "write" -> writeIntoFolder(call.argument<String>("path"), call.argument<String>("uri"), result)
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     /**
@@ -109,6 +151,117 @@ class MainActivity : FlutterActivity() {
         } catch (e: ActivityNotFoundException) {
             result.error("install", "This phone has no installer that can open the update.", null)
         }
+    }
+
+    /**
+     * Asks where a file that is already on the phone should be kept, through
+     * Android's own document picker (Storage Access Framework): every folder the
+     * person can write, SD card included, without a storage permission. The
+     * file's own name and type fill the dialog, and its first place is Downloads
+     * where the build's file manager knows that document.
+     */
+    private fun pickSaveFolder(name: String?, result: MethodChannel.Result) {
+        if (pendingSave != null) return result.error("busy", "A save is already asking for a folder.", null)
+        val suggested = name?.takeIf { it.isNotBlank() } ?: "file"
+        val extension = suggested.substringAfterLast('.', "").lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+        val ask =
+            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mime)
+                .putExtra(Intent.EXTRA_TITLE, suggested)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            downloadsDocument()?.let { ask.putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+        pendingSave = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(ask, saveRequest)
+        } catch (e: ActivityNotFoundException) {
+            pendingSave = null
+            result.error("noPicker", "This phone has no file manager to save into.", null)
+        }
+    }
+
+    /**
+     * Writes the copy into the place the person picked, off the UI thread: a
+     * video is hundreds of megabytes. A write that fails takes its half file
+     * back out, so nothing is left looking like a whole one; the copy on the
+     * phone stays where it is for another try.
+     */
+    private fun writeIntoFolder(path: String?, uriText: String?, result: MethodChannel.Result) {
+        if (path == null || uriText == null) return result.error("write", "There is no file to save.", null)
+        val source = File(path)
+        if (!source.isFile) return result.error("write", "The copy to save is gone. Save it again.", null)
+        val destination = Uri.parse(uriText)
+        Thread {
+            var failure: String? = null
+            try {
+                val out = contentResolver.openOutputStream(destination, "w")
+                if (out == null) throw IOException("no output stream")
+                out.use { sink -> source.inputStream().use { it.copyTo(sink, 1 shl 16) } }
+            } catch (e: Exception) {
+                failure = if (isOutOfSpace(e)) "noSpace" else "failed"
+                runCatching { contentResolver.delete(destination, null, null) }
+            }
+            val problem = failure
+            runOnUiThread {
+                if (problem == null) {
+                    result.success("saved")
+                } else {
+                    result.error(problem, wordsFor(problem), null)
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Downloads in the build's file manager, when it knows that document. */
+    private fun downloadsDocument(): Uri? =
+        runCatching {
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+        }.getOrNull()
+
+    /**
+     * The folder the created document sits in: `ACTION_CREATE_DOCUMENT` answers
+     * with the document itself (the file it just made), not the place it went,
+     * so a toast naming that would name the file twice. A provider whose ids are
+     * not paths (Downloads through MediaStore) names no folder, and the app says
+     * only that it saved.
+     */
+    private fun folderNameOf(uri: Uri): String? {
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        val parentId = id.substringBeforeLast('/', missingDelimiterValue = "")
+        if (parentId.isEmpty()) return null
+        val parent = DocumentsContract.buildDocumentUri(uri.authority ?: return null, parentId)
+        return displayNameOf(parent)
+    }
+
+    /** The name the picker's own folder shows, when the provider can say. */
+    private fun displayNameOf(uri: Uri): String? {
+        val shown =
+            runCatching {
+                contentResolver
+                    .query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+                    ?.use { row -> if (row.moveToFirst()) row.getString(0) else null }
+            }.getOrNull()
+        return shown ?: uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
+    }
+
+    private fun wordsFor(problem: String): String = when (problem) {
+        "noSpace" -> "The phone is out of space."
+        else -> "The file couldn\u2019t be written to that folder."
+    }
+
+    /** Out of space anywhere under the failure: the errno, or the message. */
+    private fun isOutOfSpace(error: Throwable): Boolean {
+        var at: Throwable? = error
+        while (at != null) {
+            if (at is ErrnoException && at.errno == OsConstants.ENOSPC) return true
+            val words = at.message
+            if (words != null && (words.contains("ENOSPC") || words.contains("No space left"))) return true
+            at = at.cause
+        }
+        return false
     }
 
     /**
