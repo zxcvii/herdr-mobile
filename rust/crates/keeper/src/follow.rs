@@ -315,10 +315,7 @@ fn follow_target(path: &str, sentence: Option<&str>) -> Result<PathBuf, String> 
         .unwrap_or_default();
     // `os.path.realpath`: resolve symlinks when the file is there, lexically
     // when it is not (a missing log, a `..` that resolves elsewhere).
-    let real = match std::fs::canonicalize(p) {
-        Ok(r) => r,
-        Err(_) => lexical_normalize(p),
-    };
+    let real = real_path(p);
     if !real.starts_with(&home) || !real.to_string_lossy().ends_with(".jsonl") {
         return Err(not_home(p));
     }
@@ -355,6 +352,33 @@ fn lexical_normalize(p: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// `os.path.realpath` for a path that may not exist: the part that is there is
+/// canonicalized, so a file under a symlinked ancestor (`HOME` on macOS is
+/// under `/var`, which is `/private/var`) is the folder it really is; only the
+/// missing tail is normalized lexically. Without this a missing log inside a
+/// HOME reached through a symlink was refused as "not in your home folder"
+/// instead of "cannot read".
+fn real_path(p: &Path) -> PathBuf {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut here = p;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(here) {
+            let mut out = real;
+            for name in tail.iter().rev() {
+                out.push(name);
+            }
+            return lexical_normalize(&out);
+        }
+        match (here.parent(), here.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name.to_os_string());
+                here = parent;
+            }
+            _ => return lexical_normalize(p),
+        }
+    }
 }
 
 fn trunc(p: &Path, n: usize) -> String {
