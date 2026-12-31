@@ -996,18 +996,18 @@ void main() {
   });
 
   group('save and share', () {
-    testWidgets('the share button offers Save to phone and Share, and a toast says it was saved', (tester) async {
+    testWidgets('the share button offers Save to gallery and Share, and a toast says it was saved', (tester) async {
       final (decoder, log) = await prepared(tester);
       final export = FakeExport();
       await _open(tester, _three(log), decoder, export: export);
 
       await tester.tap(find.byTooltip('Save or share'));
       await tester.pumpAndSettle();
-      expect(find.text('Save to phone'), findsOneWidget);
+      expect(find.text('Save to gallery'), findsOneWidget);
       expect(find.text('Share…'), findsOneWidget);
       expect(find.text('Copy path'), findsOneWidget);
 
-      await tester.tap(find.text('Save to phone'));
+      await tester.tap(find.text('Save to gallery'));
       await tester.pumpAndSettle();
       expect(export.saved, ['IMG_0001.jpg:${photoBytes(4000, 3000).length}']);
       expect(find.text('Saved to Pictures/herdr'), findsOneWidget);

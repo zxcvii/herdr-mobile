@@ -21,6 +21,7 @@ class BinaryView extends StatelessWidget {
     required this.model,
     required this.onCopyPath,
     required this.onShare,
+    this.onSaveToPhone,
     this.onViewAsText,
     this.onShowAsPage,
   });
@@ -30,6 +31,10 @@ class BinaryView extends StatelessWidget {
 
   /// Hands the file to the share sheet (copied to the phone first).
   final VoidCallback onShare;
+
+  /// Keeps the file in a folder the person picks; null when the app does not
+  /// know its size, since the copy comes first.
+  final VoidCallback? onSaveToPhone;
 
   /// Offered for SVG: its source is text.
   final VoidCallback? onViewAsText;
@@ -98,12 +103,19 @@ class BinaryView extends StatelessWidget {
           AppButton(label: 'Show as page', icon: LucideIcons.globe, expand: true, onPressed: onShowAsPage),
           const SizedBox(height: Gap.sm),
         ],
-        // What there is to do with a file the viewer cannot show: take it elsewhere.
+        // What there is to do with a file the viewer cannot show: keep it, or
+        // take it elsewhere.
+        if (onSaveToPhone != null) ...[
+          AppButton(label: 'Save to phone\u2026', icon: LucideIcons.folderDown, expand: true, onPressed: onSaveToPhone),
+          const SizedBox(height: Gap.sm),
+        ],
         AppButton(
-          label: 'Share or save\u2026',
+          label: 'Share\u2026',
           icon: LucideIcons.share2,
           expand: true,
-          kind: onShowAsPage == null && onViewAsText == null ? AppButtonKind.primary : AppButtonKind.secondary,
+          kind: onSaveToPhone == null && onShowAsPage == null && onViewAsText == null
+              ? AppButtonKind.primary
+              : AppButtonKind.secondary,
           onPressed: onShare,
         ),
         const SizedBox(height: Gap.sm),

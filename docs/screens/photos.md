@@ -19,7 +19,7 @@ sheets are dark too.
 - **Chrome.** One tap toggles it (fade, `Motion.standard`; nothing wraps it
   while fully shown, nothing in the tree is composited at rest): back, `Photo 3
   of 12` (the file name for a lone photo), info, and one `Save or share` button
-  (sheet: `Save to phone`, `Share…`, `Copy path`). A one-line caption under the
+  (sheet: `Save to gallery`, `Share…`, `Copy path`). A one-line caption under the
   picture, shown with the bars: `name · 4,032 × 3,024` (middle-ellipsis, the
   extension and the end of the name stay; the size while loading). A drag that
   dismisses fades the bars out within a third of the way.

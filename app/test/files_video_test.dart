@@ -17,6 +17,7 @@ import 'support/fake_staging.dart';
 import 'support/fake_video_platform.dart';
 import 'support/files_support.dart';
 import 'support/photo_support.dart' show FakeExport;
+import 'support/save_support.dart';
 import 'support/shot.dart' show loadAppFonts;
 
 Future<void> _pump(WidgetTester tester, Widget home) async {
@@ -34,19 +35,26 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// The viewer of [path] with the phone's video player, share sheet and storage replaced.
-FileViewerScreen _viewer(FakeFs fs, String path, {required FakeStaging staging, required FakeExport export}) =>
-    FileViewerScreen(
-      machine: machineWithFiles(fs),
-      stat: RemoteStat(
-        path: path,
-        kind: RemoteEntryKind.file,
-        size: fs.nodes[path]!.bytes.length,
-        modified: fs.nodes[path]!.modified,
-      ),
-      staging: staging,
-      export: export,
-    );
+/// The viewer of [path] with the phone's video player, share sheet, save
+/// dialog and storage replaced.
+FileViewerScreen _viewer(
+  FakeFs fs,
+  String path, {
+  required FakeStaging staging,
+  required FakeExport export,
+  FakeSaver? saver,
+}) => FileViewerScreen(
+  machine: machineWithFiles(fs),
+  stat: RemoteStat(
+    path: path,
+    kind: RemoteEntryKind.file,
+    size: fs.nodes[path]!.bytes.length,
+    modified: fs.nodes[path]!.modified,
+  ),
+  staging: staging,
+  export: export,
+  saver: saver ?? FakeSaver(),
+);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -159,7 +167,7 @@ void main() {
 
       expect(find.text('This phone can\u2019t play this video'), findsOneWidget);
 
-      await tester.tap(find.text('Share or save\u2026'));
+      await tester.tap(find.text('Share\u2026'));
       await _settle(tester);
 
       expect(export.files, ['odd.mkv']);
@@ -191,7 +199,7 @@ void main() {
 
         expect(platform.calls, contains('create'));
         expect(platform.calls, isNot(contains('play')));
-        expect(find.text('Share or save\u2026'), findsOneWidget, reason: 'the player is there for when they are back');
+        expect(find.text('Share\u2026'), findsOneWidget, reason: 'the player is there for when they are back');
         await leave(tester);
       },
     );
@@ -204,7 +212,37 @@ void main() {
       await _settle(tester);
 
       expect(find.text('Save to gallery'), findsNothing);
-      expect(find.text('Share or save\u2026'), findsOneWidget);
+      expect(find.text('Share\u2026'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('Save to phone keeps the copy that plays, in the folder the person picked', (tester) async {
+      fs.addFile('/home/dev/clip.mp4', Uint8List(2000));
+      final saver = FakeSaver();
+      await _pump(tester, _viewer(fs, '/home/dev/clip.mp4', staging: staging, export: export, saver: saver));
+      await _settle(tester);
+
+      await tester.tap(find.text('Save to phone\u2026'));
+      await _settle(tester);
+
+      expect(saver.files, ['clip.mp4'], reason: 'the copy that plays is the copy that is saved');
+      expect(saver.names, ['clip.mp4']);
+      expect(staging.fetched, ['clip.mp4']);
+      expect(find.text('Saved to Download'), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('a folder the phone cannot write says why, and the video stays', (tester) async {
+      fs.addFile('/home/dev/clip.mp4', Uint8List(2000));
+      final saver = FakeSaver()..answer = (saved: false, problem: 'The phone is out of space.', folder: null);
+      await _pump(tester, _viewer(fs, '/home/dev/clip.mp4', staging: staging, export: export, saver: saver));
+      await _settle(tester);
+
+      await tester.tap(find.text('Save to phone\u2026'));
+      await _settle(tester);
+
+      expect(find.text('The phone is out of space.'), findsOneWidget);
+      expect(find.byType(VideoView), findsOneWidget);
       await leave(tester);
     });
 
@@ -220,7 +258,7 @@ void main() {
     });
   });
 
-  group('share or save', () {
+  group('share and save to a folder', () {
     testWidgets('a text file can be taken to another app from its options', (tester) async {
       fs.addFile('/home/dev/notes.txt', 'one\ntwo\n');
       await _pump(tester, _viewer(fs, '/home/dev/notes.txt', staging: staging, export: export));
@@ -228,7 +266,7 @@ void main() {
 
       await tester.tap(find.byTooltip('File options'));
       await _settle(tester);
-      await tester.tap(find.text('Share or save\u2026'));
+      await tester.tap(find.text('Share\u2026'));
       await _settle(tester);
 
       expect(staging.fetched, ['notes.txt']);
@@ -242,7 +280,7 @@ void main() {
       await _settle(tester);
 
       expect(find.byType(BinaryView), findsOneWidget);
-      await tester.tap(find.text('Share or save\u2026'));
+      await tester.tap(find.text('Share\u2026'));
       await _settle(tester);
 
       expect(export.files, ['data.bin']);
@@ -255,7 +293,7 @@ void main() {
       await _pump(tester, _viewer(fs, '/home/dev/data.bin', staging: staging, export: export));
       await _settle(tester);
 
-      await tester.tap(find.text('Share or save\u2026'));
+      await tester.tap(find.text('Share\u2026'));
       await _settle(tester);
 
       expect(find.text('The phone is out of space for a copy.'), findsOneWidget);

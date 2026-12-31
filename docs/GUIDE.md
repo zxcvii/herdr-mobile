@@ -669,16 +669,21 @@ folder by folder and stops after about 3,000 items or 4 seconds, and says so.
   copied to the phone first: one up to 24 MB starts by itself, a bigger one
   shows its size and waits for `Play`, then a bar shows how much has been
   copied, with `Cancel`. When Android cannot play the format, the card says so
-  and `Share or save…` hands it to a player that can. Only the last copy is
+  and `Share…` hands it to a player that can. Only the last copy is
   kept on the phone, and it is cleared when you open another file.
 - Other files: size, dates, permissions and a hex view of the first bytes,
-  with `Show as text` and `Share or save…`.
+  with `Show as text`, `Save to phone…` and `Share…`.
 - The viewer notices when the file changes on disk (`Changed on disk`); tap
   to reload.
 - The bar has `Show as page` for an HTML or SVG file and `File options`
   (`⋯`), which holds `Copy contents`, `Save to gallery` (a video: it goes to
-  Pictures/herdr), `Share or save…` (any file: it is copied to the phone, then the
-  share sheet lists the apps and folders that keep it) and `Copy path`. From Android 13 the
+  Pictures/herdr), `Save to phone…` (any file: it is copied to the phone, then
+  Android's own dialog asks which folder to keep it in, Downloads first, and the
+  toast names the folder), `Share…` (the same copy, handed to the share sheet,
+  which lists the apps that keep it) and `Copy path`. The copy comes first, so a
+  file whose size is not known says why it cannot be saved yet, and closing the
+  folder dialog, or a write that fails (no space), leaves nothing in your storage.
+  From Android 13 the
   phone itself confirms a copy, so the app says nothing more unless only part
   was copied. A copy that was cancelled or cut off continues where it stopped
   when you copy the same file again and it has not changed (with the agent
@@ -714,7 +719,7 @@ load says why, with `Retry`.
 
 **Photos.** Pictures open in the photo viewer: pinch or double-tap to zoom,
 swipe sideways for the next photo, drag down to close. `Save or share` has
-`Save to phone` and `Share…`. A folder with six or more pictures has a
+`Save to gallery` and `Share…`. A folder with six or more pictures has a
 `Photos` chip for a grid. With the agent helper the machine sends a small
 preview of each picture (a few KB instead of the whole photo, which is a lot
 less mobile data) and works with JPEG, PNG, WebP and GIF; a photo it cannot

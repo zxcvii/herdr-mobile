@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/remote_file.dart';
 import 'package:herdr_mobile/data/services/herdr_transport.dart' show HerdrTransportException;
@@ -12,12 +12,14 @@ import 'package:herdr_mobile/ui/features/files/file_copy_model.dart';
 import 'support/fake_fs.dart';
 import 'support/fake_transport.dart';
 import 'support/photo_support.dart' show FakeExport;
+import 'support/save_support.dart';
 
 /// [n] bytes that differ from one place to the next, so a piece copied twice or
 /// out of order is noticed.
 Uint8List _bytes(int n) => Uint8List.fromList([for (var i = 0; i < n; i++) (i * 7 + i ~/ 251) & 0xFF]);
 
 void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
   late FakeFs fs;
   late RemoteFiles files;
@@ -235,11 +237,13 @@ void main() {
 
   group('copy model', () {
     late FakeExport export;
+    late FakeSaver saver;
     late FileCopyModel model;
 
     setUp(() {
       export = FakeExport();
-      model = FileCopyModel(files: files, staging: staging, export: export);
+      saver = FakeSaver();
+      model = FileCopyModel(files: files, staging: staging, export: export, saver: saver);
       addTearDown(model.dispose);
     });
 
@@ -298,6 +302,73 @@ void main() {
 
       expect(model.phase, CopyPhase.done);
       expect(model.file, isNotNull);
+    });
+
+    test('save to phone copies first, then names the folder the person picked', () async {
+      fs.addFile('/v/clip.mp4', _bytes(3000));
+      final stat = await fs.stat('/v/clip.mp4');
+
+      final result = await model.saveToPhone(stat);
+
+      expect(result, (saved: true, problem: null, folder: 'Download'));
+      expect(saver.files, ['clip.mp4'], reason: 'the copy is what the picker is given');
+      expect(saver.names, ['clip.mp4'], reason: 'the machine name fills the picker in');
+      expect(model.phase, CopyPhase.done);
+      expect(model.handing, isFalse);
+    });
+
+    test('a save after playing the video does not copy it again', () async {
+      fs.addFile('/v/clip.mp4', _bytes(3000));
+      final stat = await fs.stat('/v/clip.mp4');
+      await model.copy(stat);
+      final once = reads();
+
+      expect((await model.saveToPhone(stat)).saved, isTrue);
+
+      expect(reads(), once);
+      expect(saver.files, ['clip.mp4']);
+    });
+
+    test('a copy that was cancelled never opens the picker', () async {
+      fs.addFile('/v/clip.mp4', _bytes(copyChunk * 3));
+      final stat = await fs.stat('/v/clip.mp4');
+      void cancelOnFirstPiece() {
+        if (model.written > 0) model.cancel();
+      }
+
+      model.addListener(cancelOnFirstPiece);
+      final result = await model.saveToPhone(stat);
+      model.removeListener(cancelOnFirstPiece);
+
+      expect(result, (saved: false, problem: null, folder: null));
+      expect(saver.files, isEmpty);
+      expect(model.failure, isNull);
+    });
+
+    test('a copy that failed says why, and the picker stays shut', () async {
+      fs.addFile('/v/clip.mp4', _bytes(3000));
+      final stat = await fs.stat('/v/clip.mp4');
+      fs.deny.add('/v/clip.mp4');
+
+      final result = await model.saveToPhone(stat);
+
+      expect(result.saved, isFalse);
+      expect(result.problem, isNotEmpty);
+      expect(result.problem, model.failure);
+      expect(saver.files, isEmpty);
+    });
+
+    test('a folder the phone could not write says why, and the copy stays', () async {
+      fs.addFile('/v/clip.mp4', _bytes(3000));
+      final stat = await fs.stat('/v/clip.mp4');
+      saver.answer = (saved: false, problem: 'The phone is out of space.', folder: null);
+
+      final result = await model.saveToPhone(stat);
+
+      expect(result, (saved: false, problem: 'The phone is out of space.', folder: null));
+      expect(model.phase, CopyPhase.done);
+      expect(model.file, isNotNull);
+      expect(model.handing, isFalse);
     });
 
     test('cancelling stops the copy without calling it a failure', () async {
@@ -378,6 +449,52 @@ void main() {
 
       expect(both[0]!.path, both[1]!.path);
       expect(reads(), 2);
+    });
+  });
+
+  group('share identity', () {
+    const share = MethodChannel('dev.fluttercommunity.plus/share');
+
+    late Map<String, Object?> sent;
+
+    setUp(() {
+      sent = {};
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(share, (call) async {
+        sent = (call.arguments as Map).cast<String, Object?>();
+        return '';
+      });
+      addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(share, null));
+    });
+
+    /// A file of [name] on the phone, which the share sheet is opened on.
+    File fileNamed(String name) {
+      final file = File('${root.path}/$name')..writeAsStringSync('bytes');
+      return file;
+    }
+
+    test('a PDF reaches the share sheet named as on the machine, with its own type', () async {
+      final file = fileNamed('report.pdf');
+
+      await const DevicePhotoExport().shareFile(file);
+
+      expect((sent['paths'] as List).single, file.path);
+      expect(sent['mimeTypes'], ['application/pdf']);
+    });
+
+    test('a name with no extension the phone knows goes as octet-stream', () async {
+      final file = fileNamed('notes');
+
+      await const DevicePhotoExport().shareFile(file);
+
+      expect(sent['mimeTypes'], ['application/octet-stream']);
+    });
+
+    test('a video keeps its type too', () async {
+      final file = fileNamed('clip.mp4');
+
+      await const DevicePhotoExport().shareFile(file);
+
+      expect(sent['mimeTypes'], ['video/mp4']);
     });
   });
 }
