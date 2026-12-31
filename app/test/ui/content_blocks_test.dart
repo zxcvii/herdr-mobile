@@ -1067,21 +1067,42 @@ void main() {
       expect(transport.thumbnails, isEmpty);
     });
 
-    testWidgets('a thumbnail that could not be made says why and retries on a tap', (tester) async {
-      final png = base64Decode(await pngBase64(tester, 4, 4));
-      final fs = FakeFs()..addFile('/home/dev/payments-api/shots/a.png', png);
+    testWidgets('a picture the machine cannot bring offers the file, not a retry', (tester) async {
+      final taps = Taps();
+      // Larger than the loader reads itself: the machine must make the
+      // thumbnail, and this machine answers none (SFTP).
+      final fs = FakeFs()..addFile('/home/dev/payments-api/shots/big.png', Uint8List(600 * 1024));
       final transport = FakeTransport()..fs = fs;
       transport.onThumbnail = (path, maxPx, expect, cancelled) async => null;
       final picture = pictureOf('<img src="shots/a.png">');
       final cache = await cacheFor(tester);
+      final session = sessionWith(transport);
+      await tester.pumpWidget(host(MdPictureView(picture: picture, session: session, cache: cache)));
+      await until(tester, find.byType(RawImage));
+      expect(transport.thumbnails, hasLength(1));
+      await tester.pumpWidget(host(const SizedBox.shrink()));
+      await tester.pumpWidget(host(MdPictureView(picture: picture, session: session, cache: cache)));
+      await until(tester, find.byType(RawImage));
+      expect(transport.thumbnails, hasLength(1), reason: 'the phone kept it');
+    });
+
+    testWidgets('a missing file says so and retries once it appears', (tester) async {
+      final png = base64Decode(await pngBase64(tester, 4, 4));
+      final fs = FakeFs();
+      final transport = FakeTransport()..fs = fs;
+      transport.onThumbnail = (path, maxPx, expect, cancelled) async => png;
+      final picture = pictureOf('<img src="shots/late.png" alt="late">');
+      final cache = await cacheFor(tester);
       await tester.pumpWidget(host(MdPictureView(picture: picture, session: sessionWith(transport), cache: cache)));
       await until(tester, find.textContaining('Tap to retry', findRichText: true));
       expect(find.byType(RawImage), findsNothing);
-      transport.onThumbnail = (path, maxPx, expect, cancelled) async => png;
+      expect(transport.thumbnails, isEmpty);
+      expect(transport.searches, isEmpty);
+      fs.addFile('/home/dev/payments-api/shots/late.png', png);
       await tester.tap(find.byType(ContentChip));
       await tester.pump();
       await until(tester, find.byType(RawImage));
-      expect(transport.thumbnails.length, 2, reason: 'asked once, failed, asked again on the tap');
+      expect(transport.thumbnails, ['/home/dev/payments-api/shots/late.png@256']);
     });
 
     testWidgets('a web picture stays a quiet chip and is never fetched', (tester) async {

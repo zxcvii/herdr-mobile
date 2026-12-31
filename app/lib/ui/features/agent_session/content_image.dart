@@ -23,12 +23,13 @@ const imagePreviewMaxHeight = 220.0;
 
 /// A picture an agent (or the person) sent, in the transcript:
 ///
-///  * with base64 `data` or a picture on the machine ([PathImageBlock], bytes
-///    brought by [ContentImagePreview.fetch]): an inline preview, at most
-///    [imagePreviewMaxHeight]
+///  * with base64 `data`: an inline preview, at most [imagePreviewMaxHeight]
 ///    high, aspect kept, rounded; a tap opens it in the zoom viewer. The bytes
 ///    are decoded off the main isolate when large and the bitmap is shrunk
-///    while it is decoded ([ImagePreviewCache]);
+///    while it is decoded ([ImagePreviewCache]). A picture on the machine
+///    ([PathImageBlock]) draws through [ContentImagePreview] and its `fetch`;
+///    this view only reaches the line below for one, because only its owner
+///    knows the session that can bring the bytes;
 ///  * with only a `uri`: a line, never a download. An `http`/`https` address
 ///    shows `Image · host`, and a tap shows the whole address in the link
 ///    sheet; `file://` and absolute paths open the file viewer on the
@@ -172,7 +173,23 @@ class ImageReferenceLine extends StatelessWidget {
 }
 
 class ContentImagePreview extends StatefulWidget {
-  const ContentImagePreview({super.key, required this.block, required this.cache, this.fetch, this.waited = false});
+  const ContentImagePreview({
+    super.key,
+    required this.block,
+    required this.cache,
+    this.fetch,
+    this.waited = false,
+    this.alt,
+    this.origin,
+  });
+
+  /// The picture's own description (a Markdown `alt`), which a screen reader
+  /// announces instead of the file's name: the agent's words are the meaning.
+  final String? alt;
+
+  /// Where the viewer says the picture came from when it is not a list of the
+  /// transcript's pictures (a Markdown picture of a chat answer).
+  final String? origin;
 
   final ImageBlock block;
   final ImagePreviewCache cache;
@@ -257,7 +274,8 @@ class _ContentImagePreviewState extends State<ContentImagePreview> {
       );
     }
     final image = _entry.image;
-    final name = ImageBlockView.nameOf(widget.block);
+    final alt = (widget.alt ?? '').trim();
+    final name = alt.isNotEmpty ? alt : ImageBlockView.nameOf(widget.block);
     if (image == null) {
       final known = widget.cache.sizeOf(widget.block);
       return LayoutBuilder(
@@ -284,7 +302,7 @@ class _ContentImagePreviewState extends State<ContentImagePreview> {
             scale: 0.985,
             onTap: () {
               Haptics.tick();
-              unawaited(showContentImage(context, widget.block));
+              unawaited(showContentImage(context, widget.block, origin: widget.origin));
             },
             semanticLabel: imageSemanticLabel(widget.block, name),
             minTapSize: kMinTap,

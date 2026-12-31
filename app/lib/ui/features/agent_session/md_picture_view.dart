@@ -7,37 +7,39 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 
 import '../../../data/acp/acp_models.dart';
 import '../../../data/models/remote_file.dart'
-    show RemoteEntryKind, RemoteFileErrorKind, RemoteFileException, RemotePath, RemoteStat;
+    show RemoteEntry, RemoteEntryKind, RemoteFileErrorKind, RemoteFileException, RemotePath;
 import '../../../data/observed/log_picture.dart';
 import '../../../data/repositories/agent_session.dart';
 import '../../../data/repositories/path_finder.dart' show PathNotFound;
 import '../../../data/services/disk_cache.dart';
 import '../../../data/services/image_prep.dart' show pictureExtensions;
-import '../../../data/services/remote_files.dart' show ReadCancel;
 import '../../render/markdown/markdown.dart';
 import '../../render/visible_text.dart';
+import '../files/file_thumb.dart' show ThumbLoader, thumbRequestPx;
 import '../files/files_navigation.dart' show PathChoices, PathFound, resolveRemotePath;
 import 'content_chip.dart';
 import 'content_image.dart';
 import 'content_image_cache.dart';
 import 'path_image.dart';
 
-/// Longest side of the thumbnail the chat asks the machine for, in pixels: the
-/// host encodes it, the phone only draws it (a few tens of KB).
-const chatThumbPx = 256;
-
 /// A picture block of an agent session's Markdown ([MdPicture]): one preview
 /// per picture, each from the one place its source actually is.
 ///
 ///  * `data:image/…;base64,…`: the bytes are in the message, drawn at once;
-///  * a path on the session's machine: resolved once (no file search), then
-///    a [chatThumbPx] thumbnail through the helper, kept on the phone and
-///    shown again without asking; a tap opens the whole picture in the app's
-///    one photo viewer;
+///  * a path on the session's machine: one probe of the places the path can
+///    name (never a search: that walks the machine and belongs to a tap), then
+///    a [thumbRequestPx] thumbnail through the [ThumbLoader] the file screens
+///    share, so at most three travels at once, the machine's own thumbnail is
+///    used when it can make one, a small file is read and shrunk when it
+///    cannot, and the result is kept on the phone and shown again without
+///    asking. A tap opens the whole picture in the app's one photo viewer;
 ///  * `http`/`https`: a quiet `Image: alt · host` line, never fetched (the
 ///    address can be the machine's own localhost), a tap shows the whole
 ///    address first;
-///  * anything else: the reason, dimmed, never a broken image.
+///  * anything else: the reason, dimmed, never a broken image. A failure the
+///    person can act on says what happened and what the tap does: retry when
+///    the file may yet appear, open the file when the bytes are the only
+///    problem.
 ///
 /// A surface without this widget (the file viewer, a plan) keeps the text
 /// renderer's chips: `MdBlockView` falls back to them.
@@ -66,12 +68,20 @@ class MdPictureView extends StatelessWidget {
 enum _Kind { dataImage, dataOther, path, web, none }
 
 final class _Source {
-  const _Source(this.kind, {this.mime = '', this.data = '', this.raw = '', this.note = ''});
+  const _Source(this.kind, {this.mime = '', this.data = '', this.raw = '', this.path = '', this.line, this.note = ''});
 
   final _Kind kind;
   final String mime;
   final String data;
+
+  /// The source as written (a web address, or what the reason names).
   final String raw;
+
+  /// The file a path names, with `file:` stripped and a `#L12` read as a line.
+  final String path;
+  final int? line;
+
+  /// Why this cannot be a picture, in the person's words.
   final String note;
 }
 
@@ -95,7 +105,10 @@ _Source _sourceOf(String raw) {
       }
       return _Source(_Kind.dataImage, mime: mime, data: s.substring(comma + 1).trim());
     case MdLinkKind.path:
-      return _Source(_Kind.path, raw: s, note: target?.path ?? s);
+      // `file://` and a `#L12` are stripped by the classifier; the raw string
+      // is not a path (`file:///a/b.png` is not a file named `file:`).
+      final path = target?.path ?? s;
+      return _Source(_Kind.path, raw: s, path: path, line: target?.line, note: path);
     case MdLinkKind.web:
       return _Source(_Kind.web, raw: s);
     case MdLinkKind.none:
@@ -103,7 +116,9 @@ _Source _sourceOf(String raw) {
   }
 }
 
-class _Picture extends StatelessWidget {
+/// One picture of the block: classified once per `src`, so a big `data:` URI
+/// is not copied again every time the row rebuilds.
+class _Picture extends StatefulWidget {
   const _Picture({required this.image, required this.session, this.cache});
 
   final MdImage image;
@@ -111,21 +126,41 @@ class _Picture extends StatelessWidget {
   final ImagePreviewCache? cache;
 
   @override
+  State<_Picture> createState() => _PictureState();
+}
+
+class _PictureState extends State<_Picture> {
+  late _Source _src;
+
+  @override
+  void initState() {
+    super.initState();
+    _src = _sourceOf(widget.image.src);
+  }
+
+  @override
+  void didUpdateWidget(_Picture old) {
+    super.didUpdateWidget(old);
+    if (old.image.src != widget.image.src) _src = _sourceOf(widget.image.src);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final src = _sourceOf(image.src);
+    final src = _src;
     switch (src.kind) {
       case _Kind.dataImage:
         return ContentImagePreview(
           block: ImageBlock(data: src.data, mimeType: src.mime),
-          cache: cache ?? ImagePreviewCache.shared,
+          cache: widget.cache ?? ImagePreviewCache.shared,
+          alt: widget.image.alt,
+          origin: 'Said in the answer',
         );
       case _Kind.path:
         return _PathPicture(src: src, alt: image.alt, session: session, cache: cache);
       case _Kind.web:
-        return _chip(context, src, image.alt);
       case _Kind.dataOther:
       case _Kind.none:
-        return _chip(context, src, image.alt);
+        return _chip(context, src, widget.image.alt);
     }
   }
 }
@@ -135,21 +170,15 @@ class _Picture extends StatelessWidget {
 Widget _chip(BuildContext context, _Source src, String alt) {
   final actions = MdActions.maybeOf(context);
   final label = proseText(alt).trim();
-  final name = src.kind == _Kind.path ? RemotePath.basename(src.raw) : '';
   final host = src.kind == _Kind.web ? Uri.tryParse(src.raw)?.host ?? '' : '';
   final detail = [
     if (label.isNotEmpty) label,
-    if (name.isNotEmpty) name,
     if (host.isNotEmpty) host,
     if (src.mime.isNotEmpty) src.mime,
   ].join(' · ');
   final link = src.kind == _Kind.web ? actions?.onLink : null;
-  final path = src.kind == _Kind.path ? actions?.onPath : null;
   VoidCallback? tap;
   if (link != null) tap = () => link(context, hasHiddenCharacters(src.raw) ? visibleText(src.raw) : src.raw);
-  if (tap == null && path != null) {
-    tap = () => path(context, src.note, null);
-  }
   final note = src.kind == _Kind.web ? null : src.note;
   return ContentChip(
     icon: HerdrIcons.picture,
@@ -161,8 +190,9 @@ Widget _chip(BuildContext context, _Source src, String alt) {
   );
 }
 
-/// A picture on the machine: its path resolved to a file, then the thumbnail
-/// the helper makes of it, kept in the [DiskCache] under the file's stat.
+/// A picture on the machine: its path probed to a file, then the thumbnail the
+/// shared [ThumbLoader] brings of it, kept in the [DiskCache] under the file's
+/// stat.
 class _PathPicture extends StatefulWidget {
   const _PathPicture({required this.src, required this.alt, required this.session, this.cache});
 
@@ -176,36 +206,50 @@ class _PathPicture extends StatefulWidget {
 }
 
 class _PathPictureState extends State<_PathPicture> {
-  /// The thumbnail in flight is the one this row's time bought: when the row
-  /// goes, the host is told to stop making it.
-  final _cancel = ReadCancel();
-
   PathImageBlock? _block;
   String? _problem;
   var _resolving = true;
 
-  /// A reason no second ask changes (no file support on this machine, a
-  /// format the phone cannot draw): the line stays, without a retry.
+  /// A reason a second ask does not change (an ambiguous path, a format the
+  /// phone cannot draw): the line stays, and its tap opens the file instead.
   var _retryable = true;
+
+  /// A tap can still reach the file itself (the file viewer): always true once
+  /// a file was found, and for a format this app cannot draw.
+  var _openable = false;
 
   @override
   void initState() {
     super.initState();
-    final extension = _extensionOf(widget.src.raw);
-    if (extension.isNotEmpty && !pictureExtensions.contains(extension)) {
-      // Not a picture the phone can draw: no probe, no fetch, the reason only.
-      _resolving = false;
-      _retryable = false;
-      _problem = 'This format can’t be shown here (${extension.toUpperCase()}).';
-    } else {
-      unawaited(_resolve());
-    }
+    _start();
   }
 
   @override
-  void dispose() {
-    _cancel.cancel();
-    super.dispose();
+  void didUpdateWidget(_PathPicture old) {
+    super.didUpdateWidget(old);
+    if (old.src.path != widget.src.path || old.session.machine != widget.session.machine) {
+      _block = null;
+      _problem = null;
+      _retryable = true;
+      _openable = false;
+      _resolving = true;
+      _start();
+    }
+  }
+
+  void _start() {
+    final extension = _extensionOf(widget.src.path);
+    if (extension.isNotEmpty && !pictureExtensions.contains(extension)) {
+      // Not a picture the phone can draw: no probe, no fetch. The file is still
+      // there to open, which is what a tap on this line does.
+      _resolving = false;
+      _retryable = false;
+      _openable = true;
+      _problem = 'This format can’t be shown here (${extension.toUpperCase()}).';
+    } else {
+      _openable = true;
+      unawaited(_resolve());
+    }
   }
 
   static String _extensionOf(String path) {
@@ -216,9 +260,16 @@ class _PathPictureState extends State<_PathPicture> {
 
   Future<void> _resolve() async {
     final session = widget.session;
-    final source = widget.src.raw;
     try {
-      final found = await resolveRemotePath(session.machine, source, cwd: session.cwd, hints: session.pathHints());
+      // One probe of the places the path can name. Never a search: drawing a
+      // row must not walk the machine (`probe: true`).
+      final found = await resolveRemotePath(
+        session.machine,
+        widget.src.path,
+        cwd: session.cwd,
+        hints: session.pathHints(),
+        probe: true,
+      );
       if (!mounted) return;
       switch (found) {
         case PathFound(:final stat):
@@ -233,42 +284,70 @@ class _PathPictureState extends State<_PathPicture> {
             _block = PathImageBlock(path: stat.path, key: key, size: stat.size, modified: modified);
             _resolving = false;
             _problem = null;
+            _retryable = true;
+            _openable = true;
           });
         case PathChoices():
-          _fail('More than one file matches this path.');
+          // Two worktrees hold it: a retry cannot answer, a tap opens the
+          // chooser the file screens already have.
+          _fail('More than one file matches this path.', retryable: false);
       }
     } on PathNotFound catch (e) {
-      _fail(e.message);
+      // The file may yet appear (an agent writing it as it answers): retry.
+      _fail(e.message, openable: false);
     } on RemoteFileException catch (e) {
       _fail(e.message, retryable: e.kind != RemoteFileErrorKind.unsupported);
     } on Object {
-      _fail('The picture couldn’t be found on the machine.');
+      _fail('The picture couldn’t be found on the machine.', openable: false);
     }
   }
 
-  void _fail(String why, {bool retryable = true}) {
+  void _fail(String why, {bool retryable = true, bool? openable}) {
     if (!mounted) return;
     setState(() {
+      // The preview gives way to the line that says what the tap does.
+      _block = null;
       _problem = why;
       _resolving = false;
       _retryable = retryable;
+      if (openable != null) _openable = openable;
     });
   }
 
+  /// The thumbnail of the file, through the loader the file screens use: it
+  /// keeps at most three in flight, asks the machine for one when the machine
+  /// can make it, reads and shrinks a small file when it cannot (SFTP), and
+  /// keeps the answer on disk under the file's stat.
   Future<Uint8List> _fetch(PathImageBlock block) async {
-    final held = await DiskCache.shared.get(block.key);
-    if (held != null && held.isNotEmpty) return held;
-    final bytes = await widget.session.machine.files.thumbnail(
-      block.path,
-      maxPx: chatThumbPx,
-      expect: RemoteStat(path: block.path, kind: RemoteEntryKind.file, size: block.size, modified: block.modified),
-      cancel: _cancel,
+    final entry = RemoteEntry(
+      name: RemotePath.basename(block.path),
+      path: block.path,
+      kind: RemoteEntryKind.file,
+      size: block.size,
+      modified: block.modified,
     );
+    // The bytes belong to the picture, not to this row: a second row showing
+    // the same picture waits on the same entry, so leaving one row does not
+    // cancel the answer the other row still needs.
+    final bytes = await ThumbLoader.shared.load(widget.session.machine.files, entry, cancelled: () => false);
     if (bytes == null || bytes.isEmpty) {
-      throw const LogPictureException('The machine couldn’t make a thumbnail of this picture.');
+      // The file was found, so a tap can still open it; a retry of a broken
+      // read rarely helps a person more than looking at the file.
+      _fail('The picture couldn’t be brought from the machine.', retryable: false, openable: true);
+      throw const LogPictureException('The picture couldn’t be brought from the machine.');
     }
-    unawaited(DiskCache.shared.put(block.key, bytes));
     return bytes;
+  }
+
+  void _retry() {
+    Haptics.tick();
+    setState(() {
+      _resolving = true;
+      _problem = null;
+      _block = null;
+      _retryable = true;
+    });
+    unawaited(_resolve());
   }
 
   @override
@@ -279,6 +358,8 @@ class _PathPictureState extends State<_PathPicture> {
         block: block,
         cache: widget.cache ?? ImagePreviewCache.shared,
         fetch: () => _fetch(block),
+        alt: widget.alt,
+        origin: 'Said in the answer',
       );
     }
     if (_resolving) {
@@ -289,26 +370,33 @@ class _PathPictureState extends State<_PathPicture> {
         child: ImagePending(size: imagePlaceholderSize, spinner: false),
       );
     }
+    final actions = MdActions.maybeOf(context);
+    final onPath = actions?.onPath;
     final label = proseText(widget.alt).trim();
+    final name = RemotePath.basename(widget.src.path);
+    final detail = [if (label.isNotEmpty) label, if (name.isNotEmpty) name].join(' · ');
+    final VoidCallback? tap;
+    final String note;
+    if (_retryable) {
+      tap = _retry;
+      note = '${_problem ?? 'The picture couldn’t be loaded'} Tap to retry.';
+    } else if (_openable && onPath != null) {
+      tap = () {
+        Haptics.tick();
+        onPath(context, widget.src.path, widget.src.line);
+      };
+      note = '${_problem ?? 'The picture couldn’t be loaded'} Tap to open the file.';
+    } else {
+      tap = null;
+      note = _problem ?? 'The picture couldn’t be loaded';
+    }
     return ContentChip(
       icon: HerdrIcons.picture,
       title: 'Image',
-      detail: [
-        if (label.isNotEmpty) label,
-        if (RemotePath.basename(widget.src.raw).isNotEmpty) RemotePath.basename(widget.src.raw),
-      ].join(' · '),
-      note: _retryable ? '${_problem ?? 'The picture couldn’t be loaded'} Tap to retry.' : _problem,
-      muted: !_retryable,
-      onTap: !_retryable
-          ? null
-          : () {
-              Haptics.tick();
-              setState(() {
-                _resolving = true;
-                _problem = null;
-              });
-              unawaited(_resolve());
-            },
+      detail: detail,
+      note: note,
+      muted: tap == null,
+      onTap: tap,
     );
   }
 }

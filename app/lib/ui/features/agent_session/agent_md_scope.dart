@@ -27,10 +27,15 @@ import 'photo_thread.dart';
 /// Stateful so the handlers are the same objects for the life of the screen:
 /// the Markdown below does not rebuild its spans each time this widget does.
 class AgentMdScope extends StatefulWidget {
-  const AgentMdScope({super.key, required this.session, required this.child});
+  const AgentMdScope({super.key, required this.session, required this.child, this.pictures = false});
 
   final AgentSessionView session;
   final Widget child;
+
+  /// Whether this surface is the conversation itself, which draws a picture
+  /// block as a preview. A panel that quotes a prompt or a plan is not: it
+  /// keeps the text renderer's chips, like the plan sheet and the file viewer.
+  final bool pictures;
 
   @override
   State<AgentMdScope> createState() => _AgentMdScopeState();
@@ -49,11 +54,11 @@ class _AgentMdScopeState extends State<AgentMdScope> {
   Widget _picture(BuildContext context, MdPicture picture) => MdPictureView(picture: picture, session: widget.session);
 
   @override
-  Widget build(BuildContext context) => ThreadPhotos(
-    session: widget.session,
-    child: MdPictures(
-      build: _picture,
-      child: MdActions(onLink: _link, onPath: _path, child: widget.child),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final child = MdActions(onLink: _link, onPath: _path, child: widget.child);
+    return ThreadPhotos(
+      session: widget.session,
+      child: widget.pictures ? MdPictures(build: _picture, child: child) : child,
+    );
+  }
 }

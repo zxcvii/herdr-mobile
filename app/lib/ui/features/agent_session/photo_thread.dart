@@ -64,6 +64,10 @@ List<ThreadPhoto> threadPhotos(AgentSessionState state, {required String agentLa
   return out;
 }
 
+/// A picture the transcript's own list holds: one that carries its bytes, or a
+/// log picture the phone keeps. A [PathImageBlock] is built by the row that
+/// draws it and never appears in the transcript, so it opens alone (with the
+/// origin its caller passes).
 bool _listable(ImageBlock block) => block is LogImageBlock ? DiskCache.shared.knows(block.key) : block.data.isNotEmpty;
 
 /// What a tap on a picture in the transcript can page through: the session

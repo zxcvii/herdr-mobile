@@ -786,6 +786,7 @@ class _TranscriptViewState extends State<TranscriptView> with TickerProviderStat
           },
           child: AgentMdScope(
             session: widget.session,
+            pictures: true,
             child: Listener(
               behavior: HitTestBehavior.translucent,
               onPointerDown: _fingerDown,
