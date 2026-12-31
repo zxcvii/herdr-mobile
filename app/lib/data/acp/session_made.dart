@@ -21,14 +21,21 @@ import 'turns/turns.dart' show pathOfCall;
 /// `curl` probed, the pages a `curl -o` downloaded, the files a `grep` named.
 /// So a row needs the agent to have MADE or ANNOUNCED the thing:
 /// - a page: a completed edit, a file a command writes (`>`, `tee`, `-o`,
-///   `cp`/`mv` target, `open`), a "Saved to ..." line a tool printed, or a path
-///   in the agent's own words;
+///   `cp`/`mv` target), a command that opens one in a browser (`open`), a
+///   "Saved to ..." line a tool printed, or a path in the agent's own words;
 /// - a picture or a document: the same, except that a document must be a NEW
 ///   file (not an edit of a README) and that naming one in words needs a word of
 ///   making right before it ("saved screenshots/a.png"), because the chat names
 ///   existing files all day;
 /// - a server: a link in the agent's own words, or a banner line a launched
 ///   command printed (`Local: http://localhost:5173/`).
+///
+/// A path inside a quotation or an inline code span is text the agent REPEATED
+/// (a toast string, a build's "Saved to out/clip.mp4", a log line) until a word
+/// of making stands outside that span ("I saved `reports/q3.mp4`"). A session
+/// reviewing the app's own wording quoted "Saved to clip.mp4" and its Made sheet
+/// listed a video nothing created (`_spansOf`, `_madeBefore`). Opening a
+/// picture, a document or a video is not writing it: `open` counts for a page.
 ///
 /// A video and a picture share one tab (`Media`), and so do the pictures a tool
 /// returned inline (a browser screenshot has no file and no name); a link is
@@ -168,7 +175,7 @@ const madeServerPathsCap = 5;
 
 /// Bumped whenever the scanning rules change what a log makes: a [MadeHistory]
 /// kept under an older one was read with other rules and is read again.
-const madeScanVersion = 4;
+const madeScanVersion = 5;
 
 /// Whether [a] and [b] show the same rows. A tool call that streams replaces
 /// the transcript list on every chunk and with it the list this returns; the
@@ -739,8 +746,13 @@ final _wordEdge = RegExp(r'''^[`*_"'(\[]+|[`*_"')\]]+$''');
 /// its last 4 words ("saved the chart to charts/x.png", "created docs/spec.md").
 /// Further back it is another thing the agent did ("I created the handler and
 /// then updated the README.md"), or a path in a sentence about something else.
-bool _madeBefore(String prose, int start) {
-  final words = _clauseWordsBefore(prose, start);
+///
+/// [spanStart] is where the quotation or code span holding the path opens (see
+/// [_spansOf]): the words are then read from before that span, so a verb the
+/// quoted text itself contains ("Saved to clip.mp4" copied from a toast) is not
+/// the agent's claim.
+bool _madeBefore(String prose, int start, {int? spanStart}) {
+  final words = _clauseWordsBefore(prose, spanStart ?? start);
   if (words.isEmpty) return false;
   if (_builtVerb.hasMatch(words.last)) return true;
   return _madeVerb.hasMatch(words.skip(words.length > 4 ? words.length - 4 : 0).join(' '));
@@ -771,8 +783,10 @@ final _sentenceBreak = RegExp(r'[;!?]|\.(?:\s|$)');
 /// Whether the sentence the path at [start] is in says, within its last 8 words,
 /// that the file was left alone. The window runs back over a `:` and a line
 /// break, because the usual shape is a list ("Files I did not touch:\n- a.html").
-bool _leftAloneBefore(String prose, int start) {
-  final before = prose.substring(start - 120 < 0 ? 0 : start - 120, start);
+/// [spanStart] is the opening of the span holding the path, as in [_madeBefore].
+bool _leftAloneBefore(String prose, int start, {int? spanStart}) {
+  final at = spanStart ?? start;
+  final before = prose.substring(at - 120 < 0 ? 0 : at - 120, at);
   var tail = before;
   for (final b in _sentenceBreak.allMatches(before)) {
     tail = before.substring(b.end);
@@ -782,6 +796,97 @@ bool _leftAloneBefore(String prose, int start) {
       if (w.replaceAll(_wordEdge, '').isNotEmpty) w.replaceAll(_wordEdge, ''),
   ];
   return _leftAlone.hasMatch(words.skip(words.length > 8 ? words.length - 8 : 0).join(' '));
+}
+
+// A quotation opens where text the agent repeated begins. `'` also stands
+// inside a word (`don't`, `agent's`), so it opens only after a space, the start
+// of the prose or punctuation (a markdown mark included), and closes only
+// before something that is not a word character (`'I don't know'` is one span).
+final _quoteOpenBefore = RegExp(r'''[ \t\n([{<—–\-:;,.!?*_~“«‘]''');
+final _wordChar = RegExp(r'\w');
+
+/// Every span of [prose] that holds quoted or printed text, `[start, end)` in
+/// the order each opens: an inline code span (a run of n backticks closed by a
+/// run of n), `"…"`, `“…”`, `«…»`, `‘…’` and `'…'` (see [_quoteOpenBefore]).
+/// A span that never closes is left out: a stray quote must not turn the rest
+/// of an answer into a quotation and hide a file the agent really made.
+List<(int, int)> _spansOf(String prose) {
+  final out = <(int, int)>[];
+  var i = 0;
+  while (i < prose.length) {
+    final ch = prose[i];
+    if (ch == '`') {
+      final n = _backticksAt(prose, i);
+      final close = _backticksOfLength(prose, i + n, n);
+      if (close == null) {
+        i += n;
+      } else {
+        out.add((i, close + n));
+        i = close + n;
+      }
+      continue;
+    }
+    final close = _closerOf(ch, prose, i);
+    if (close == null) {
+      i++;
+    } else {
+      out.add((i, close + 1));
+      i = close + 1;
+    }
+  }
+  return out;
+}
+
+int _backticksAt(String prose, int at) {
+  var n = 0;
+  while (at + n < prose.length && prose[at + n] == '`') {
+    n++;
+  }
+  return n;
+}
+
+int? _backticksOfLength(String prose, int from, int n) {
+  var i = from;
+  while (i < prose.length) {
+    final at = prose.indexOf('`', i);
+    if (at < 0) return null;
+    final run = _backticksAt(prose, at);
+    if (run == n) return at;
+    i = at + run;
+  }
+  return null;
+}
+
+/// The index of the character that closes the quotation opened at [at], or null
+/// when [ch] opens none or none closes it.
+int? _closerOf(String ch, String prose, int at) {
+  final close = switch (ch) {
+    '"' => '"',
+    '“' => '”',
+    '«' => '»',
+    '‘' => '’',
+    "'" => "'",
+    _ => null,
+  };
+  if (close == null) return null;
+  if (ch == "'" && at > 0 && !_quoteOpenBefore.hasMatch(prose[at - 1])) return null;
+  var i = at + 1;
+  while (i < prose.length) {
+    if (prose[i] == close && (ch != "'" || i + 1 >= prose.length || !_wordChar.hasMatch(prose[i + 1]))) return i;
+    i++;
+  }
+  return null;
+}
+
+/// Where the span of [spans] that holds `[start, end)` opens, or null. The
+/// OUTERMOST one: a verb of making must stand outside all the quoting around a
+/// path, so `"Saved to `clip.mp4`"` is the quotation's, not the code span's.
+int? _spanStartOf(List<(int, int)> spans, int start, int end) {
+  for (final (s, e) in spans) {
+    if (s > start) break;
+    if (e >= end) return s;
+  }
+  return null;
 }
 
 void _say(String text, DateTime? at, List<_Mention> out) {
@@ -796,8 +901,11 @@ void _say(String text, DateTime? at, List<_Mention> out) {
     }
   }
   // Pages: a code block shows what a file CONTAINS (`<img src="logo.svg">`), so
-  // it is not read; a bare name needs a verb of making just before it.
+  // it is not read; a bare name needs a verb of making just before it. A path
+  // inside a quotation or a code span is text the agent repeated unless the
+  // verb stands outside that span (a toast it quoted said "Saved to clip.mp4").
   final prose = text.replaceAll(_fence, ' ').replaceAll(_url, ' ');
+  final spans = _spansOf(prose);
   for (final m in _token.allMatches(prose)) {
     final raw = m.group(0)!;
     if (raw.length > 400) continue;
@@ -805,14 +913,18 @@ void _say(String text, DateTime? at, List<_Mention> out) {
     if (!raw.contains('.')) continue;
     final p = _cleanPath(raw);
     final kind = p == null ? null : _kindOf(p);
+    if (p == null || kind == null) continue;
+    final quoted = _spanStartOf(spans, m.start, m.end);
     // A verb of making right before the path wins over a "not" further back
     // ("not the CSS, I wrote docs/a.html").
-    if (p == null || kind == null || (_leftAloneBefore(prose, m.start) && !_madeBefore(prose, m.start))) continue;
-    // A page with a folder in it counts; a bare name, and any picture or
-    // document (the chat names existing README.md files and screenshots all day),
-    // only right after a word of making.
-    if (!p.contains('/') || kind != MadeFileKind.page) {
-      if (!_madeBefore(prose, m.start)) continue;
+    if (_leftAloneBefore(prose, m.start, spanStart: quoted) && !_madeBefore(prose, m.start, spanStart: quoted)) {
+      continue;
+    }
+    // A page with a folder in it counts; a bare name, any picture or document
+    // (the chat names existing README.md files and screenshots all day), and
+    // anything inside a span, only right after a word of making.
+    if (quoted != null || !p.contains('/') || kind != MadeFileKind.page) {
+      if (!_madeBefore(prose, m.start, spanStart: quoted)) continue;
     }
     out.add(_Mention.file(p, null, null, at));
   }
@@ -1139,7 +1251,14 @@ List<_Mention> _scanCommand(String command, String? callCwd) {
       case 'rm' || 'unlink':
         plain.forEach(drop);
       case 'open' || 'xdg-open' || 'start' || 'sensible-browser':
-        plain.forEach(page);
+        // Opening a file views it: it writes a page (a browser opening the page
+        // the agent made) and nothing else. `open clip.mp4` made a row for a
+        // video nothing created; `open screenshots/a.png` would be a picture
+        // the agent only looked at.
+        for (final raw in plain) {
+          final p = _cleanPath(raw);
+          if (p != null && _kindOf(p) == MadeFileKind.page) out.add(_Mention.file(p, callCwd, cd, null));
+        }
       case 'curl' || 'wget':
         // A download is not something the agent made.
         break;

@@ -549,15 +549,17 @@ void main() {
   });
 
   group('pages the agent names', () {
-    test('a path with a folder in it counts; a markdown link too; a code block does not', () {
+    test('a path with a folder in it counts; a markdown link too; one the agent only quotes does not', () {
       final items = [
         _say(
           'See `coverage/index.html` and [the chart](diagrams/architecture.svg).\n```html\n<img src="logo.svg"><a href="reports/x.html">x</a>\n```',
         ),
+        // The verb stands outside the code span, so the path is the agent's claim.
+        _say('I wrote `coverage/runs.html` and opened it.'),
       ];
       expect(_keys(items, cwd: '/home/dev/app'), [
+        '/home/dev/app/coverage/runs.html',
         '/home/dev/app/diagrams/architecture.svg',
-        '/home/dev/app/coverage/index.html',
       ]);
     });
 
@@ -820,6 +822,52 @@ void main() {
       );
       expect(assets.last.title, 'intro.mp4');
       expect(assets.last.where, 'renders/');
+    });
+  });
+
+  group('quoted text is not a claim', () {
+    // The report: a session reviewing the app's own wording quoted a toast,
+    // `1. **Toast bilang "Saved to clip.mp4", bukan folder**`, and the Made sheet
+    // listed a video the session never wrote.
+    test('a path the agent repeated from a toast, a build line or a log makes no row', () {
+      expect(
+        _keys([
+          _say('1. **Toast bilang "Saved to clip.mp4", bukan folder** — `ACTION_CREATE_DOCUMENT` returns it.'),
+          _say('The build said "Saved to dist/index.html" before failing.'),
+          _say('The tool printed `Saved to out/clip.mp4` and nothing else.'),
+          _run('open clip.mp4'),
+          _run('open screenshots/a.png'),
+        ], cwd: '/w'),
+        isEmpty,
+      );
+    });
+
+    test('the agent’s own claim keeps its row, in code or in quotes', () {
+      expect(
+        _keys([
+          _say('I saved demo/walk.mov'),
+          _say('Then I wrote `docs/a.html` for the report.'),
+          _say('I saved "reports/q3.mp4" from the render.'),
+          _run('cp a.mp4 out/clip.mp4'),
+          _run('open reports/q3.html'),
+        ], cwd: '/w'),
+        ['/w/reports/q3.html', '/w/out/clip.mp4', '/w/reports/q3.mp4', '/w/docs/a.html', '/w/demo/walk.mov'],
+      );
+    });
+
+    test('an apostrophe opens nothing', () {
+      expect(_keys([_say("I don't know why agent's notes say clip.mp4, but I wrote docs/spec.md.")], cwd: '/w'), [
+        '/w/docs/spec.md',
+      ]);
+    });
+
+    test('a quote that never closes does not turn the rest of the answer into one', () {
+      // The unclosed path still slips (the design's trade-off: a false span would
+      // hide a real file), but the claim after it is not lost.
+      expect(
+        _keys([_say('He said "Saved to out/old.mp4 and never closed it; I wrote reports/q3.html.')], cwd: '/w'),
+        contains('/w/reports/q3.html'),
+      );
     });
   });
 
@@ -1126,6 +1174,7 @@ void main() {
       expect(sameMadeAssets(back.assets, h.assets), isTrue);
       expect(back.assets.map((a) => a.order), h.assets.map((a) => a.order));
       expect(MadeHistory.fromBytes(Uint8List.fromList(utf8.encode('{"v":0,"span":1,"upTo":1,"assets":[]}'))), isNull);
+      expect(MadeHistory.fromBytes(Uint8List.fromList(utf8.encode('{"v":4,"span":1,"upTo":1,"assets":[]}'))), isNull);
       expect(
         MadeHistory.fromBytes(
           Uint8List.fromList(utf8.encode('{"v":$madeScanVersion,"span":1,"upTo":1,"assets":[{"kind":"nope"}]}')),
