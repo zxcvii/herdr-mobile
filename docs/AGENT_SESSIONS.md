@@ -248,7 +248,10 @@ desk use and tests (`herdr-host list`, `start --agent ID --cwd DIR`, `attach
 ID`, `kill ID`), with the exit codes below. The agent command comes from
 `agentRoutes`: the binary, else `npx -y <package>`. PATH is widened with
 `~/.local/bin`, the adapters folder, bun/cargo/nvm/homebrew dirs, because a
-non-interactive SSH PATH is poor. Keeper exit codes and the wire error code
+non-interactive SSH PATH is poor. `HERDR_MOBILE_AGENT_DIRS` (colon-separated)
+replaces those widened places, after `PATH`: a test of "this agent is not
+installed" must not find and run the person's own copy in `/opt/homebrew/bin`,
+and a host that keeps its agents elsewhere can say where. Keeper exit codes and the wire error code
 each maps to: 64 `bad_request` (bad arguments), 66 `not_found` (folder missing
 for `start`, no such keeper for `attach` and `kill`), 67 `agent_exited` (the
 keeper's agent has exited, `attach`), 69 `agent_missing` (agent not installed
