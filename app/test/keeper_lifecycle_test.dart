@@ -201,7 +201,10 @@ void main() {
       await a.initialize();
       await a.newSession(h);
       expect((await h.list()).single.turnActive, isFalse);
-      a.prompt('sleep:2');
+      // A turn that is still working when `list` answers: two seconds was short
+      // enough that a busy runner saw the turn end between the chunk and the
+      // call. The point is the state, not the duration.
+      a.prompt('sleep:6');
       await a.next(isUpdate('agent_message_chunk'));
       var now = (await h.list()).single;
       expect(now.turnActive, isTrue);
