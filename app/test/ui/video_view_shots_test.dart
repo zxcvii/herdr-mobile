@@ -1,7 +1,7 @@
 // Renders the video states of the file viewer to PNGs for review: the card of a
 // big video (what Play will copy), the copy under way, the player, a copy that
 // failed, a video the phone cannot open, and the card of a file that is not
-// shown (Share or save). A long Vietnamese name; light at 412x892, and dark at
+// shown (Save to phone…, Save to gallery, Share…). A long Vietnamese name; light at 412x892, and dark at
 // 320x640 at 1.6 text scale. Off by default; it writes files:
 //
 //   VIDEO_SHOTS=1 flutter test test/ui/video_view_shots_test.dart

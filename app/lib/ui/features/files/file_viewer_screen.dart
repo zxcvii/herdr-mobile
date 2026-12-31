@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../data/models/remote_file.dart';
 import '../../../data/repositories/machine_connection.dart';
+import '../../../data/services/phone_save.dart';
 import '../../../data/services/photo_export.dart';
 import '../../../data/services/remote_file_staging.dart';
 
@@ -31,6 +32,10 @@ import 'video_view.dart';
 /// channel; past this it can fail outright, so a long copy is cut short.
 const _clipboardLimit = 900 * 1024;
 
+/// A save into a folder starts with the copy to the phone, so only a file whose
+/// size the app knows can be saved.
+bool _canSaveToPhone(RemoteStat stat) => stat.isFile && stat.size != null;
+
 /// One remote file: text and code (numbered, selectable), Markdown, JSON,
 /// and an info card for everything else. A picture is not shown here: the
 /// photo viewer (`photoRoute`) opens it, and a file that only turns out to be
@@ -47,6 +52,7 @@ class FileViewerScreen extends StatelessWidget {
     this.asText = false,
     this.export,
     this.staging,
+    this.saver,
     this.videoPlayer,
   });
 
@@ -55,10 +61,12 @@ class FileViewerScreen extends StatelessWidget {
   final int? line;
   final bool asText;
 
-  /// What sharing and saving go through, and where the copy to the phone is
-  /// kept; the phone's own unless a test hands in others.
+  /// What sharing and saving go through, where the copy to the phone is kept,
+  /// and where a save into a folder the person picks goes; the phone's own
+  /// unless a test hands in others.
   final PhotoExport? export;
   final RemoteFileStaging? staging;
+  final FileSaver? saver;
 
   /// Makes the player of a video; the phone's own unless a test hands one in.
   final VideoControllerFor? videoPlayer;
@@ -73,6 +81,7 @@ class FileViewerScreen extends StatelessWidget {
           files: machine.files,
           staging: staging ?? RemoteFileStaging(),
           export: export ?? const DevicePhotoExport(),
+          saver: saver ?? const AndroidFileSaver(),
         ),
       ),
       ChangeNotifierProvider(
@@ -148,11 +157,27 @@ class _ViewerPageState extends State<_ViewerPage> {
     );
   }
 
-  /// Sharing or saving the file as it is: copied to the phone first, then
-  /// handed to the share sheet (which lists the apps and folders that keep it).
+  /// Sharing the file as it is: copied to the phone first, then handed to the
+  /// share sheet (which lists the apps and folders that keep it).
   Future<void> _share(FileViewerViewModel vm) async {
     final result = await context.read<FileCopyModel>().share(vm.stat);
     if (result.problem case final problem? when mounted) showToast(context, problem, kind: ToastKind.failed);
+  }
+
+  /// Keeping the file in a folder the person picks, through Android's own
+  /// document picker: the copy to the phone is made first, then the picker, then
+  /// the write.
+  Future<void> _saveToPhone(FileViewerViewModel vm) async {
+    final result = await context.read<FileCopyModel>().saveToPhone(vm.stat);
+    if (!mounted) return;
+    if (result.problem case final problem?) {
+      showToast(context, problem, kind: ToastKind.failed);
+    } else if (result.saved) {
+      showToast(context, switch (result.folder) {
+        final folder? => 'Saved to $folder',
+        null => 'Saved',
+      }, kind: ToastKind.success);
+    }
   }
 
   Future<void> _saveVideo(FileViewerViewModel vm) async {
@@ -177,8 +202,17 @@ class _ViewerPageState extends State<_ViewerPage> {
             SheetAction(label: 'Copy contents', icon: LucideIcons.clipboardCopy, onTap: () => _copyContents(vm)),
           if (ready && vm.kind == FileKind.video && typeForName(vm.name).kind == FileKind.video)
             SheetAction(label: 'Save to gallery', icon: LucideIcons.download, onTap: () => unawaited(_saveVideo(vm))),
+          SheetAction(
+            label: 'Save to phone\u2026',
+            icon: LucideIcons.folderDown,
+            // The copy comes first, so a file of unknown size cannot be saved.
+            unavailable: _canSaveToPhone(stat)
+                ? null
+                : (stat.isFile ? 'Available once its size is known' : 'Only files can be saved'),
+            onTap: () => unawaited(_saveToPhone(vm)),
+          ),
           if (stat.isFile && stat.size != null)
-            SheetAction(label: 'Share or save\u2026', icon: LucideIcons.share2, onTap: () => unawaited(_share(vm))),
+            SheetAction(label: 'Share\u2026', icon: LucideIcons.share2, onTap: () => unawaited(_share(vm))),
           SheetAction(
             label: 'Copy path',
             icon: LucideIcons.link,
@@ -227,7 +261,12 @@ class _ViewerPageState extends State<_ViewerPage> {
           Expanded(
             child: Stack(
               children: [
-                _Body(vm: vm, onShare: () => unawaited(_share(vm)), onSave: () => unawaited(_saveVideo(vm))),
+                _Body(
+                  vm: vm,
+                  onShare: () => unawaited(_share(vm)),
+                  onSave: () => unawaited(_saveVideo(vm)),
+                  onSaveToPhone: () => unawaited(_saveToPhone(vm)),
+                ),
                 Align(
                   alignment: Alignment.topCenter,
                   child: _ChangedSlot(vm: vm),
@@ -384,14 +423,16 @@ class _Tools extends StatelessWidget {
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.vm, required this.onShare, required this.onSave});
+  const _Body({required this.vm, required this.onShare, required this.onSave, required this.onSaveToPhone});
 
   final FileViewerViewModel vm;
 
-  /// Share or save the file (copied to the phone first), and save a video to
-  /// the gallery: the screen runs both, it owns the toasts.
+  /// Share the file, save a video to the gallery, and keep it in a folder the
+  /// person picks (each copied to the phone first): the screen runs all three,
+  /// it owns the toasts.
   final VoidCallback onShare;
   final VoidCallback onSave;
+  final VoidCallback onSaveToPhone;
 
   @override
   Widget build(BuildContext context) {
@@ -427,6 +468,7 @@ class _Body extends StatelessWidget {
             type: vm.type,
             onShare: onShare,
             onSave: onSave,
+            onSaveToPhone: _canSaveToPhone(vm.stat) ? onSaveToPhone : null,
             controllerFor: context.read<VideoControllerFor>(),
             canSave: typeForName(vm.name).kind == FileKind.video,
           ),
@@ -434,6 +476,7 @@ class _Body extends StatelessWidget {
             model: vm,
             onCopyPath: () => copyText(context, vm.stat.path, what: 'Path copied'),
             onShare: onShare,
+            onSaveToPhone: _canSaveToPhone(vm.stat) ? onSaveToPhone : null,
             onViewAsText: vm.canViewAsText ? vm.viewAsText : null,
             onShowAsPage: canShowAsPage(vm.name) ? () => unawaited(_showAsPage(context, vm.stat)) : null,
           ),

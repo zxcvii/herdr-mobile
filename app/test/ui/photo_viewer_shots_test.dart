@@ -286,7 +286,7 @@ void main() {
           then: (t, v) async {
             await t.tap(find.byTooltip('Save or share'));
             await t.pumpAndSettle();
-            await t.tap(find.text('Save to phone'));
+            await t.tap(find.text('Save to gallery'));
             await t.pump();
             await t.pump(const Duration(milliseconds: 500));
           },
