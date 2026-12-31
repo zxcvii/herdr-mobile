@@ -95,7 +95,13 @@ void main() {
         '%2F%C3%A9',
       ]) {
         final r = await rawRequest(site.info.port, target: '/__herdr/open?t=${site.info.token}&to=$to');
-        expect(r.status, 200, reason: to);
+        expect(
+          r.status,
+          200,
+          reason:
+              'to="$to" status=${r.status} timedOut=${r.timedOut} closedEarly=${r.closedEarly}'
+              ' body=${r.text}',
+        );
         expect(sendsTo(r), '$home/', reason: to);
       }
 
@@ -269,7 +275,13 @@ void main() {
       // A good token with a destination that cannot be read goes to the root.
       for (final to in ['%ff', '%', '%zz']) {
         final r = await rawRequest(site.info.port, target: '/__herdr/open?t=${site.info.token}&to=$to');
-        expect(r.status, 200, reason: to);
+        expect(
+          r.status,
+          200,
+          reason:
+              'to="$to" status=${r.status} timedOut=${r.timedOut} closedEarly=${r.closedEarly}'
+              ' body=${r.text}',
+        );
         expect(sendsTo(r), 'http://localhost:${site.info.port}/', reason: to);
       }
       // In the path: no cookie is a 403, with the cookie a 404.

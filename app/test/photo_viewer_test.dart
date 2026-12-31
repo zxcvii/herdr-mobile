@@ -262,6 +262,40 @@ void main() {
   });
 
   group('info sheet', () {
+    /// The words of a sheet are drawn on the sheet's own surface. In a light
+    /// app the viewer's dark override once left the surface light and the
+    /// words dark-theme pale: readable only with effort.
+    void expectReadable(WidgetTester tester, List<String> words) {
+      final sheet = find.byType(SheetSurface);
+      expect(sheet, findsOneWidget);
+      final box = tester.widget<DecoratedBox>(find.descendant(of: sheet, matching: find.byType(DecoratedBox)).first);
+      final surface = (box.decoration as BoxDecoration).color!;
+      for (final word in words) {
+        final text = tester.widget<Text>(find.text(word));
+        final ink = text.style?.color ?? AppTheme.light().extension<Ds>()!.text;
+        expect(
+          contrastRatio(ink, surface),
+          greaterThanOrEqualTo(4.5),
+          reason: 'the sheet says "$word" legibly on its surface',
+        );
+      }
+    }
+
+    testWidgets('in a light app the sheet is a light surface with legible words', (tester) async {
+      final (decoder, log) = await prepared(tester);
+      await _open(tester, _three(log), decoder, brightness: Brightness.light);
+      await tester.tap(find.byTooltip('Photo info'));
+      await tester.pumpAndSettle();
+      expectReadable(tester, ['Photo info', 'Name', 'IMG_0001.jpg', 'Path', 'Size']);
+    });
+
+    testWidgets('in a dark app the sheet is dark and its words legible', (tester) async {
+      final (decoder, log) = await prepared(tester);
+      await _open(tester, _three(log), decoder, brightness: Brightness.dark);
+      await tester.tap(find.byTooltip('Photo info'));
+      await tester.pumpAndSettle();
+      expectReadable(tester, ['Photo info', 'Name', 'IMG_0001.jpg', 'Path', 'Size']);
+    });
     testWidgets('says where the photo is, how big, when: the right one or not', (tester) async {
       final (decoder, log) = await prepared(tester);
       final out = _captureHaptics(tester);
@@ -996,6 +1030,21 @@ void main() {
   });
 
   group('save and share', () {
+    testWidgets('in a light app the share sheet is light and its actions legible', (tester) async {
+      final (decoder, log) = await prepared(tester);
+      await _open(tester, _three(log), decoder, brightness: Brightness.light);
+      await tester.tap(find.byTooltip('Save or share'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(SheetSurface);
+      expect(sheet, findsOneWidget);
+      final box = tester.widget<DecoratedBox>(find.descendant(of: sheet, matching: find.byType(DecoratedBox)).first);
+      final surface = (box.decoration as BoxDecoration).color!;
+      for (final word in ['Copy path', 'Share…']) {
+        final text = tester.widget<Text>(find.text(word));
+        expect(contrastRatio(text.style!.color!, surface), greaterThanOrEqualTo(4.5), reason: word);
+      }
+    });
+
     testWidgets('the share button offers Save to phone and Share, and a toast says it was saved', (tester) async {
       final (decoder, log) = await prepared(tester);
       final export = FakeExport();
