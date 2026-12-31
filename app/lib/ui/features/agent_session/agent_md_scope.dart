@@ -9,6 +9,7 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 
 import '../files/files_navigation.dart';
 import '../pane/link_sheet.dart';
+import 'md_picture_view.dart';
 import 'photo_thread.dart';
 
 /// What a tap in the Markdown of an agent session does:
@@ -45,9 +46,14 @@ class _AgentMdScopeState extends State<AgentMdScope> {
     unawaited(openRemoteFile(context, session.machine, path, cwd: session.cwd, line: line, hints: session.pathHints));
   }
 
+  Widget _picture(BuildContext context, MdPicture picture) => MdPictureView(picture: picture, session: widget.session);
+
   @override
   Widget build(BuildContext context) => ThreadPhotos(
     session: widget.session,
-    child: MdActions(onLink: _link, onPath: _path, child: widget.child),
+    child: MdPictures(
+      build: _picture,
+      child: MdActions(onLink: _link, onPath: _path, child: widget.child),
+    ),
   );
 }

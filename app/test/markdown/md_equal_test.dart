@@ -32,6 +32,9 @@ void main() {
     expect(same('| a |\n|---|\n| 1 |', '| a |\n|:--|\n| 1 |'), isFalse);
     expect(same('| a |\n|---|\n| 1 |', '| a |\n|---|\n| 2 |'), isFalse);
     expect(same('![x](a.png)', '![x](b.png)'), isFalse);
+    expect(same('![x](a.png)', '![x](a.png)'), isTrue);
+    expect(same('![x](a.png)', '![y](a.png)'), isFalse);
+    expect(same('![x](a.png)', '![x](a.png)\n![y](b.png)'), isFalse);
     expect(mdBlocksEqual(parseMd('text').blocks.single, parseMd('---').blocks.single), isFalse);
   });
 }

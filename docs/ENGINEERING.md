@@ -137,6 +137,15 @@ desktop and modelled unless said otherwise; none is measured on a phone.
   the machine. A picture the host cannot decode is asked once and remembered.
   Not measured on a phone: the saving over a real radio, and decoding the small
   JPEG in the isolate.
+- **Chat pictures.** A picture an agent writes — `![alt](path)` or a raw
+  `<img src>` alone in a paragraph — is previewed by asking `fs.thumb` for the
+  256 px JPEG of the file `resolveRemotePath` found, once when the row becomes
+  visible, kept under `DiskCache.thumbKey` with the file's stat so a changed
+  file asks again, and cancelled on scroll-away (the row's `ReadCancel`). A `data:`
+  picture is decoded in place, bounded by the inline picture limit, with no
+  request; `http`/`https` is never fetched, because the address may be the
+  machine's own `localhost`. Not measured: the radio cost of scrolling a chat of
+  many path pictures (the per-thumbnail size is the folder list's 9-39 KB).
 - **Search on the host.** `fs.search` walks and filters on the machine and
   sends batches of at most 100 matches as it finds them, so the phone sends
   one request and receives matches, where the SFTP walk costs one round trip

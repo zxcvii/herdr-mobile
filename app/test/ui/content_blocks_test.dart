@@ -9,6 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/acp/acp_models.dart';
 import 'package:herdr_mobile/data/acp/session_state.dart';
+import 'package:herdr_mobile/data/models/machine_profile.dart';
+import 'package:herdr_mobile/data/repositories/machine_connection.dart';
+import 'package:herdr_mobile/data/services/disk_cache.dart';
+import 'package:herdr_mobile/data/services/herdr_api.dart';
 import 'package:herdr_mobile/data/services/image_decode.dart' show DecodedImage;
 import 'package:herdr_mobile/ui/core/kit.dart';
 import 'package:herdr_mobile/ui/features/files/middle_ellipsis.dart';
@@ -22,13 +26,19 @@ import 'package:herdr_mobile/ui/features/agent_session/content_image_cache.dart'
 import 'package:herdr_mobile/ui/features/agent_session/content_locations.dart';
 import 'package:herdr_mobile/ui/features/agent_session/content_resource.dart';
 import 'package:herdr_mobile/ui/features/agent_session/content_target.dart';
+import 'package:herdr_mobile/ui/features/agent_session/md_picture_view.dart';
+import 'package:herdr_mobile/ui/features/agent_session/path_image.dart';
+import 'package:herdr_mobile/ui/features/agent_session/photo_thread.dart' show ThreadPhoto, chatPhotoItem;
 import 'package:herdr_mobile/ui/features/agent_session/tool_rows.dart';
 import 'package:herdr_mobile/ui/features/agent_session/transcript_view.dart';
+import 'package:herdr_mobile/ui/features/photos/photo_item.dart' show RemotePhotoSource;
 import 'package:herdr_mobile/ui/features/photos/photo_stage.dart';
 import 'package:herdr_mobile/ui/features/photos/photo_viewer.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../support/fake_agent_session.dart';
+import '../support/fake_fs.dart';
+import '../support/fake_transport.dart';
 import '../support/turn_fixtures.dart';
 
 // Content blocks on screen: pictures, links, embedded
@@ -952,6 +962,170 @@ void main() {
     final user = userAt('u', '**x**', 1);
     expect(messagePlainText(user), '**x**');
     expect(messageHasMarkdown(user), isFalse);
+  });
+
+  group('chat pictures', () {
+    late DiskCache savedStore;
+    late Directory dir;
+
+    setUp(() async {
+      savedStore = DiskCache.shared;
+      dir = await Directory.systemTemp.createTemp('chat-picture');
+      DiskCache.shared = DiskCache(() async => dir);
+    });
+
+    tearDown(() async {
+      DiskCache.shared = savedStore;
+      await dir.delete(recursive: true);
+    });
+
+    FakeAgentSession sessionWith(FakeTransport transport) => FakeAgentSession(
+      machine: MachineConnection(
+        profile: const MachineProfile(id: 'm', label: 'devbox', host: 'h', username: 'u'),
+        api: HerdrApi(transport),
+        backoff: (_) => const Duration(hours: 1),
+      ),
+    );
+
+    MdPicture pictureOf(String markdown) => parseMd(markdown).blocks.single as MdPicture;
+
+    Future<ImagePreviewCache> cacheFor(WidgetTester tester) async {
+      _base = (await tester.runAsync(() => createTestImage(width: 4, height: 4)))!;
+      return ImagePreviewCache(decoder: _fakeBitmap);
+    }
+
+    testWidgets('a data: picture is drawn from the message, with no request', (tester) async {
+      final png = await pngBase64(tester, 4, 4);
+      final transport = FakeTransport()..fs = FakeFs();
+      final picture = pictureOf('<img src="data:image/png;base64,$png" alt="shot">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await until(tester, find.byType(RawImage));
+      expect(transport.thumbnails, isEmpty);
+      expect(transport.calls, isEmpty);
+      expect(find.bySemanticsLabel(RegExp('Image, image/png')), findsOneWidget);
+    });
+
+    testWidgets('a tap on a preview opens the one photo viewer on that picture', (tester) async {
+      final png = await pngBase64(tester, 40, 40);
+      final transport = FakeTransport()..fs = FakeFs();
+      final picture = pictureOf('<img src="data:image/png;base64,$png" alt="shot">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await until(tester, find.byType(RawImage));
+      await tester.tap(find.byType(RawImage));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await until(tester, find.byType(PhotoStage));
+      expect(find.byType(PhotoViewer), findsOneWidget);
+    });
+
+    test('a path picture is keyed by its file stat and opens as a remote picture', () {
+      PathImageBlock block(int size, int modified) => PathImageBlock(
+        path: '/home/dev/payments-api/shots/a.png',
+        key: DiskCache.thumbKey('m', '/home/dev/payments-api/shots/a.png', size, modified),
+        size: size,
+      );
+      expect(ImagePreviewCache.keyOf(block(10, 1)), ImagePreviewCache.keyOf(block(10, 1)));
+      expect(ImagePreviewCache.keyOf(block(10, 1)), isNot(ImagePreviewCache.keyOf(block(20, 1))));
+      expect(ImagePreviewCache.keyOf(block(10, 1)), isNot(ImagePreviewCache.keyOf(block(10, 2))));
+      final fs = FakeFs()..addFile('/home/dev/payments-api/shots/a.png', Uint8List(4));
+      final transport = FakeTransport()..fs = fs;
+      final item = chatPhotoItem(
+        ThreadPhoto(block: block(4, 1), origin: 'Said in the answer'),
+        1,
+        session: sessionWith(transport),
+      );
+      expect(item.source, isA<RemotePhotoSource>());
+    });
+
+    testWidgets('a path picture is resolved and thumbnailed once, from the machine', (tester) async {
+      final png = base64Decode(await pngBase64(tester, 4, 4));
+      final fs = FakeFs()..addFile('/home/dev/payments-api/shots/a.png', png);
+      final transport = FakeTransport()..fs = fs;
+      transport.onThumbnail = (path, maxPx, expect, cancelled) async => png;
+      final picture = pictureOf('<img src="shots/a.png" alt="the board">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await until(tester, find.byType(RawImage));
+      expect(transport.thumbnails, ['/home/dev/payments-api/shots/a.png@256']);
+    });
+
+    testWidgets('a machine without the file service says so once, with no retry', (tester) async {
+      final transport = FakeTransport();
+      final picture = pictureOf('<img src="shots/a.png">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Files are not available on this machine'), findsOneWidget);
+      expect(find.textContaining('Tap to retry'), findsNothing);
+      expect(transport.thumbnails, isEmpty);
+    });
+
+    testWidgets('a thumbnail that could not be made says why and retries on a tap', (tester) async {
+      final png = base64Decode(await pngBase64(tester, 4, 4));
+      final fs = FakeFs()..addFile('/home/dev/payments-api/shots/a.png', png);
+      final transport = FakeTransport()..fs = fs;
+      transport.onThumbnail = (path, maxPx, expect, cancelled) async => null;
+      final picture = pictureOf('<img src="shots/a.png">');
+      final cache = await cacheFor(tester);
+      await tester.pumpWidget(host(MdPictureView(picture: picture, session: sessionWith(transport), cache: cache)));
+      await until(tester, find.textContaining('Tap to retry', findRichText: true));
+      expect(find.byType(RawImage), findsNothing);
+      transport.onThumbnail = (path, maxPx, expect, cancelled) async => png;
+      await tester.tap(find.byType(ContentChip));
+      await tester.pump();
+      await until(tester, find.byType(RawImage));
+      expect(transport.thumbnails.length, 2, reason: 'asked once, failed, asked again on the tap');
+    });
+
+    testWidgets('a web picture stays a quiet chip and is never fetched', (tester) async {
+      final transport = FakeTransport()..fs = FakeFs();
+      final picture = pictureOf('<img src="https://img.example.org/a.png" alt="chart">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await tester.pump();
+      expect(rich('chart · img.example.org'), findsOneWidget);
+      expect(find.byType(RawImage), findsNothing);
+      expect(transport.thumbnails, isEmpty);
+    });
+
+    testWidgets('an empty source says so and nothing is fetched', (tester) async {
+      final transport = FakeTransport()..fs = FakeFs();
+      final picture = pictureOf('<img src="">');
+      await tester.pumpWidget(
+        host(MdPictureView(picture: picture, session: sessionWith(transport), cache: await cacheFor(tester))),
+      );
+      await tester.pump();
+      expect(find.textContaining('The agent sent no picture data'), findsOneWidget);
+      expect(transport.thumbnails, isEmpty);
+    });
+
+    testWidgets('a picture block is drawn by its scope, and falls back to the chip without one', (tester) async {
+      final built = <MdPicture>[];
+      final document = MdDocumentView(document: parseMd('<img src="https://x.y/a.png" alt="chart">'));
+      await tester.pumpWidget(
+        host(
+          MdPictures(
+            build: (context, picture) {
+              built.add(picture);
+              return const SizedBox(height: 10);
+            },
+            child: document,
+          ),
+        ),
+      );
+      expect(built, hasLength(1));
+      expect(built.single.pictures.single.src, 'https://x.y/a.png');
+      await tester.pumpWidget(host(document));
+      expect(rich('Image: chart · x.y'), findsOneWidget);
+    });
   });
 
   test('uri targets', () {

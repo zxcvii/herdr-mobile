@@ -384,6 +384,17 @@ Renderers live outside the kit: `ui/render/markdown/` (one Markdown renderer,
 (`TapGuardState`, `SettleGate`, `StepClock`, `DeepLinks`) live in
 `ui/support/`.
 
+**Pictures in Markdown.** One picture element: `![alt](src)` and a raw
+`<img src>` written in prose are the same `MdImage`, and a paragraph of nothing
+but pictures is an `MdPicture`, drawn as a preview. The source decides what is
+drawn: the bytes in the message (`data:`) at once; a path on the machine as a
+256 px thumbnail, fetched once while the row is visible and kept on the phone; an
+`http(s)` address never fetched (it may be the machine's own localhost), the
+`Image · host` chip and the link sheet; no usable source, the reason, dimmed.
+A picture inside a sentence keeps the chip. A surface with no machine (the file
+viewer, a plan) falls back to the same chips, and only the chat supplies
+`MdPictures`.
+
 ### Sheets
 
 One frame (`SheetRoute` / `SheetFrame`) for every sheet, moved by one

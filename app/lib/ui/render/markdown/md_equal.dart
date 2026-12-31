@@ -30,6 +30,12 @@ bool mdBlocksEqual(MdBlock a, MdBlock b) {
         }
       }
       return true;
+    case (MdPicture a, MdPicture b):
+      if (a.pictures.length != b.pictures.length) return false;
+      for (var i = 0; i < a.pictures.length; i++) {
+        if (a.pictures[i].alt != b.pictures[i].alt || a.pictures[i].src != b.pictures[i].src) return false;
+      }
+      return true;
     case (MdTable a, MdTable b):
       if (a.columns != b.columns || a.rows.length != b.rows.length) return false;
       for (var c = 0; c < a.columns; c++) {

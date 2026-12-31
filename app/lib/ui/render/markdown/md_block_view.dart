@@ -7,6 +7,7 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 
 import 'md_code_block.dart';
 import 'md_document.dart';
+import 'md_pictures.dart';
 import 'md_styles.dart';
 import 'md_table_view.dart';
 import 'md_text.dart';
@@ -158,6 +159,12 @@ Widget _body(
         return MdDiagramView(code: block, expanded: expanded, onToggleExpanded: onToggle);
       }
       return MdCodeBlock(code: block, tail: tail, expanded: expanded, onToggleExpanded: onToggle);
+    case MdPicture():
+      final build = MdPictures.maybeOf(context)?.build;
+      if (build != null) return build(context, block);
+      // No picture renderer below this surface (a file viewer, a plan): the
+      // same chips the text renderer draws, in the same place.
+      return MdInlineText(inlines: MdInlines(block.pictures), style: MdStyles.of(context).body);
     case MdTable():
       return MdTableView(table: block, tail: tail, expanded: expanded, onToggleExpanded: onToggle);
     case MdRule():
@@ -233,6 +240,7 @@ TextDirection? _directionOf(List<MdBlock> blocks) {
       case MdAlert():
       case MdCode():
       case MdRule():
+      case MdPicture():
       case MdTable():
         break;
     }

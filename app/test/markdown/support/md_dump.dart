@@ -67,6 +67,11 @@ void _block(DumpOut out, int depth, MdBlock b) {
           _block(out, depth + 2, c);
         }
       }
+    case MdPicture():
+      out.add(depth, 'picture');
+      for (final p in b.pictures) {
+        out.add(depth + 1, 'img(${p.src})', dumpQuote(p.alt));
+      }
     case MdTable():
       const letters = {MdAlign.none: '-', MdAlign.left: 'l', MdAlign.center: 'c', MdAlign.right: 'r'};
       out.add(depth, 'table ${b.aligns.map((a) => letters[a]).join(',')}');

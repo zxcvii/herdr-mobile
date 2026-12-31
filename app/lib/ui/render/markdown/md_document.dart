@@ -66,8 +66,10 @@ final class MdBreak extends MdInline {
   String get text => '\n';
 }
 
-/// `![alt](src)`. Never fetched: the renderer shows a chip with [alt] and the
-/// host of [src]; a tap shows the address first. [text] is [alt].
+/// `![alt](src)`, or a raw `<img src="…">` written in prose. In a sentence it
+/// is a chip with [alt] and the host of [src] (nothing fetched, a tap shows the
+/// address first); alone in a paragraph it belongs to an [MdPicture], which a
+/// chat surface draws as a picture. [text] is [alt].
 final class MdImage extends MdInline {
   const MdImage({required this.alt, required this.src});
 
@@ -257,6 +259,18 @@ final class MdList extends MdBlock {
 }
 
 enum MdAlign { none, left, center, right }
+
+/// Pictures alone in a paragraph (whitespace and line breaks around them do
+/// not count). A chat surface draws each as a preview; any other surface falls
+/// back to the chips the text renderer gives [MdImage].
+final class MdPicture extends MdBlock {
+  const MdPicture(this.pictures);
+
+  final List<MdImage> pictures;
+
+  @override
+  String get plainText => pictures.map((p) => p.alt).join('\n');
+}
 
 /// A pipe table. Every row has exactly `aligns.length` cells (short rows are
 /// padded with empty cells, long ones cut), as GFM specifies.

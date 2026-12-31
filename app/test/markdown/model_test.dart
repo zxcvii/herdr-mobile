@@ -24,7 +24,7 @@ Iterable<MdInlines> _inlinesOf(Iterable<MdBlock> blocks) sync* {
         for (final r in b.rows) {
           yield* r;
         }
-      case MdCode() || MdRule():
+      case MdCode() || MdRule() || MdPicture():
         break;
     }
   }
@@ -176,6 +176,73 @@ void main() {
       const nasty = '>\n[x]\n|---|---|\n> text';
       expect(() => parseMd(nasty), returnsNormally);
       expect(parseMd(nasty).plainText, isNotEmpty);
+    });
+  });
+
+  group('pictures', () {
+    test('a complete raw <img> in prose is a picture, its tag not in the text', () {
+      final p = parseMd('Here: <img src="shot.png" alt="the board"> done.').blocks.single as MdParagraph;
+      expect(p.inlines.text, 'Here: the board done.');
+      final img = p.inlines.items.whereType<MdImage>().single;
+      expect(img.src, 'shot.png');
+      expect(img.alt, 'the board');
+    });
+
+    test('attributes in any quoting, entities decoded, and no src is an empty source', () {
+      final p = parseMd("a <IMG SRC='shots/a&amp;b.png' alt=mine> b").blocks.single as MdParagraph;
+      final img = p.inlines.items.whereType<MdImage>().single;
+      expect(img.src, 'shots/a&b.png');
+      expect(img.alt, 'mine');
+      final bare = parseMd('a <img alt=none> b').blocks.single as MdParagraph;
+      final empty = bare.inlines.items.whereType<MdImage>().single;
+      expect(empty.src, '');
+      expect(empty.alt, 'none');
+    });
+
+    test('a tag inside code is the text shown, not a picture', () {
+      final span = (parseMd('`<img src="a.png">`').blocks.single as MdParagraph).inlines;
+      expect(span.text, '<img src="a.png">');
+      expect(span.items.whereType<MdImage>(), isEmpty);
+      final code = parseMd('```html\n<img src="a.png">\n```').blocks.single as MdCode;
+      expect(code.text, '<img src="a.png">');
+    });
+
+    test('an incomplete tag stays text', () {
+      final p = parseMd('<img src="shot').blocks.single as MdParagraph;
+      expect(p.inlines.text, '<img src="shot');
+      expect(p.inlines.items.whereType<MdImage>(), isEmpty);
+    });
+
+    test('a partial tag is held back while the message streams', () {
+      expect(healTail('Before <img src="shot'), 'Before ');
+      expect(healTail('Before '), 'Before ');
+    });
+
+    test('a paragraph of one picture is an MdPicture whose text is the alt', () {
+      final doc = parseMd('Report\n\n![chart](c.png)\n\nDone.');
+      expect(doc.blocks[1], isA<MdPicture>());
+      final pic = doc.blocks[1] as MdPicture;
+      expect(pic.pictures.single.src, 'c.png');
+      expect(pic.plainText, 'chart');
+      expect(doc.plainText, 'Report\n\nchart\n\nDone.');
+    });
+
+    test('a raw tag alone is a picture block too', () {
+      final block = parseMd('<img src="shot.png">\n').blocks.single;
+      expect(block, isA<MdPicture>());
+      expect((block as MdPicture).pictures.single.src, 'shot.png');
+    });
+
+    test('two pictures and a line break stay one picture block', () {
+      final pic = parseMd('![a](a.png)\n![b](b.png)').blocks.single as MdPicture;
+      expect(pic.pictures.map((p) => p.src).toList(), ['a.png', 'b.png']);
+    });
+
+    test('a picture with words is a paragraph, and a table cell or a heading keeps its chip', () {
+      expect(parseMd('see ![a](a.png) here').blocks.single, isA<MdParagraph>());
+      final table = parseMd('| x |\n|---|\n| ![a](a.png) |').blocks.single as MdTable;
+      expect(table.rows.single.single.items.whereType<MdImage>(), hasLength(1));
+      expect(parseMd('# ![a](a.png)').blocks.single, isA<MdHeading>());
     });
   });
 }

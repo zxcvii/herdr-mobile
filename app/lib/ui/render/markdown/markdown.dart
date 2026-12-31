@@ -10,6 +10,8 @@
 ///    (one block per row for a lazy list, or a whole static document);
 ///  * `MdActions`: what a tap on a link, a path or an image does (the screen
 ///    knows the machine and the folder, the renderer does not);
+///  * `MdPictures`: what draws a picture block (a chat surface with a machine)
+///    and the chips it falls back to;
 ///  * `MdToneScope`: answer or aside.
 ///
 /// The engine (`package:markdown`) is imported only by `md_parser.dart`;
@@ -22,6 +24,7 @@ export 'md_document.dart';
 export 'md_equal.dart' show mdBlocksEqual, mdInlinesEqual;
 export 'md_heal.dart' show healTail;
 export 'md_parser.dart' show parseMd;
+export 'md_pictures.dart' show MdPictureBuilder, MdPictures;
 export 'md_stream.dart' show StreamingMd;
 export 'md_styles.dart' show MdTone, MdToneScope;
-export 'md_text.dart' show proseText;
+export 'md_text.dart' show classifyLink, MdLinkKind, proseText;
