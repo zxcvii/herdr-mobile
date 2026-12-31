@@ -1000,6 +1000,38 @@ fn collect_payloads(v: &Value, out: &mut Vec<String>) {
 }
 
 #[cfg(test)]
+mod path_tests {
+    use super::real_path;
+
+    /// The real path of a missing file under a symlinked folder: the folder it
+    /// really is, then the name. macOS makes a temp HOME of `/var/…` and the
+    /// canonical one is `/private/var/…`, which used to look outside HOME.
+    #[test]
+    fn a_missing_file_under_a_symlinked_folder_resolves_through_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&real).expect("mkdir");
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).expect("symlink");
+        let canonical = std::fs::canonicalize(&real).expect("canonical");
+        assert_eq!(
+            real_path(&alias.join("gone.jsonl")),
+            canonical.join("gone.jsonl")
+        );
+        std::fs::write(real.join("there.jsonl"), "{}\n").expect("write");
+        assert_eq!(
+            real_path(&alias.join("there.jsonl")),
+            std::fs::canonicalize(real.join("there.jsonl")).expect("canonical")
+        );
+        assert_eq!(
+            real_path(&alias.join("..").join("real").join("gone.jsonl")),
+            canonical.join("gone.jsonl"),
+            "a `..` in the missing tail is resolved, not followed through the symlink"
+        );
+    }
+}
+
+#[cfg(test)]
 mod surrogate_tests {
     use super::{binary_payload, cut_str, sanitize_surrogates};
     use serde_json::Value;
