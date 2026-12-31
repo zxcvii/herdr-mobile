@@ -156,7 +156,7 @@ class _PictureState extends State<_Picture> {
           origin: 'Said in the answer',
         );
       case _Kind.path:
-        return _PathPicture(src: src, alt: image.alt, session: session, cache: cache);
+        return _PathPicture(src: src, alt: widget.image.alt, session: widget.session, cache: widget.cache);
       case _Kind.web:
       case _Kind.dataOther:
       case _Kind.none:
@@ -296,7 +296,7 @@ class _PathPictureState extends State<_PathPicture> {
       // The file may yet appear (an agent writing it as it answers): retry.
       _fail(e.message, openable: false);
     } on RemoteFileException catch (e) {
-      _fail(e.message, retryable: e.kind != RemoteFileErrorKind.unsupported);
+      _fail(e.message, retryable: e.kind != RemoteFileErrorKind.unsupported, openable: false);
     } on Object {
       _fail('The picture couldn’t be found on the machine.', openable: false);
     }

@@ -214,6 +214,37 @@ List<MdImage>? _picturesOnly(MdInlines inl) {
   return pictures.isEmpty ? null : pictures;
 }
 
+/// `<!-- … -->` stays the text it is: a picture tag quoted inside a comment is
+/// shown, never fetched.
+class _HtmlCommentSyntax extends md.InlineSyntax {
+  _HtmlCommentSyntax() : super(r'<!--[\s\S]*?-->', startCharacter: 0x3c);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
+/// A raw `<img …>` in prose is a picture, read at the *source* level so that a
+/// tag the author escaped (`\<img …>`) or encoded (`&lt;img …&gt;`) was already
+/// turned into text before this can match: those show as written, not loaded.
+/// A code span or a fence never reaches here (its syntax consumed the text).
+class _RawImgSyntax extends md.InlineSyntax {
+  _RawImgSyntax() : super(r"""<img\b(?:[^>"']|"[^"]*"|'[^']*')*>""", startCharacter: 0x3c, caseSensitive: false);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final image = _rawImage(match[0]!);
+    parser.addNode(
+      md.Element.empty('img')
+        ..attributes['src'] = image.src
+        ..attributes['alt'] = image.alt,
+    );
+    return true;
+  }
+}
+
 /// `<br>`, `<br/>`, `<br />` (any case) is a hard break.
 class _HtmlBreakSyntax extends md.InlineSyntax {
   _HtmlBreakSyntax() : super(r'<br\s*/?>', startCharacter: 0x3c, caseSensitive: false);
@@ -439,11 +470,14 @@ class _Mapper {
     }
   }
 
-  /// One text run, with a complete raw `<img …>` in it becoming a [MdImage]
-  /// and the tag itself left out of the visible text. Boundaries stay inside
-  /// one engine text node, so a tag split across two nodes (a soft line break)
-  /// is left as text.
-  void _addTextWithImages(List<MdInline> out, String t, MdStyle style, String? link) {
+  /// The inlines of a raw HTML block's text. It never went through the engine's
+  /// inline syntaxes, so it is read here: a `<img …>` is a picture, and one
+  /// written `\<img …>` stays text. Entities were not decoded by the engine
+  /// either, so a `&lt;img` is text by itself.
+  MdInlines _sourceInlines(String text) {
+    final out = <MdInline>[];
+    // A tag quoted inside a comment is the text the author wrote.
+    final comments = [for (final c in RegExp(r'<!--[\s\S]*?-->').allMatches(text)) (c.start, c.end)];
     var at = 0;
     for (final m in _rawImg.allMatches(text)) {
       if (m.start > 0 && text.codeUnitAt(m.start - 1) == 0x5c) continue;
