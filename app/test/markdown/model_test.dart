@@ -218,6 +218,31 @@ void main() {
       expect(healTail('Before '), 'Before ');
     });
 
+    test('a tag written escaped or encoded is the text the author wrote', () {
+      final encoded = parseMd('Use &lt;img src="a.png"&gt; here.').blocks.single as MdParagraph;
+      expect(encoded.inlines.text, 'Use <img src="a.png"> here.');
+      expect(encoded.inlines.items.whereType<MdImage>(), isEmpty);
+      final numeric = parseMd('&#60;img src="a.png"&#62;').blocks.single as MdParagraph;
+      expect(numeric.inlines.text, '<img src="a.png">');
+      final escaped = parseMd(r'Use \<img src="a.png"> here.').blocks.single as MdParagraph;
+      expect(escaped.inlines.text, 'Use <img src="a.png"> here.');
+      expect(escaped.inlines.items.whereType<MdImage>(), isEmpty);
+    });
+
+    test('a tag quoted inside an HTML comment is shown, not loaded', () {
+      final p = parseMd('<!-- <img src="a.png"> -->').blocks.single as MdParagraph;
+      expect(p.inlines.text, '<!-- <img src="a.png"> -->');
+      expect(p.inlines.items.whereType<MdImage>(), isEmpty);
+    });
+
+    test('prose that names the tag is not held back while it streams', () {
+      for (final tail in ['Set the src attribute: the <img tag needs it', '- add the <img element']) {
+        expect(healTail(tail), tail);
+      }
+      expect(healTail('Before <img'), 'Before ');
+      expect(healTail('Before <img '), 'Before ');
+    });
+
     test('a paragraph of one picture is an MdPicture whose text is the alt', () {
       final doc = parseMd('Report\n\n![chart](c.png)\n\nDone.');
       expect(doc.blocks[1], isA<MdPicture>());

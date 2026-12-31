@@ -133,7 +133,14 @@ final md.ExtensionSet _extensions = md.ExtensionSet(
     const md.OrderedListWithCheckboxSyntax(),
     const md.AlertBlockSyntax(),
   ],
-  <md.InlineSyntax>[_HtmlBreakSyntax(), _StrikeSyntax(), md.AutolinkExtensionSyntax()],
+  <md.InlineSyntax>[
+    // Before the picture tag: a comment that quotes one is shown, not loaded.
+    _HtmlCommentSyntax(),
+    _RawImgSyntax(),
+    _HtmlBreakSyntax(),
+    _StrikeSyntax(),
+    md.AutolinkExtensionSyntax(),
+  ],
 );
 
 /// A raw `<img …>` with its attributes, quoted or not. The tag itself may hold
@@ -260,7 +267,7 @@ class _Mapper {
       } else if (n is md.Text && !inlineText) {
         final t = n.text.trim();
         if (t.isNotEmpty) {
-          final inl = _inlines([md.Text(t)]);
+          final inl = _sourceInlines(t);
           if (!inl.isEmpty) out.add(_paragraph(inl));
         }
       } else {
@@ -404,13 +411,9 @@ class _Mapper {
       if (!soft && !style.has(MdStyle.code) && t.contains('\n')) {
         t = t.replaceAll('\n', ' ');
       }
-      // A raw `<img …>` is a picture, except where it is code (a page's
-      // source shown, not loaded).
-      if (!style.has(MdStyle.code) && t.contains('<')) {
-        _addTextWithImages(out, t, style, link);
-      } else {
-        _addText(out, t, style, link);
-      }
+      // A raw `<img …>` came from `_RawImgSyntax`, which reads the tag where it
+      // was written; code spans and fences show theirs as text.
+      _addText(out, t, style, link);
       return;
     }
     final e = n as md.Element;
@@ -442,12 +445,15 @@ class _Mapper {
   /// is left as text.
   void _addTextWithImages(List<MdInline> out, String t, MdStyle style, String? link) {
     var at = 0;
-    for (final m in _rawImg.allMatches(t)) {
-      if (m.start > at) _addText(out, t.substring(at, m.start), style, link);
+    for (final m in _rawImg.allMatches(text)) {
+      if (m.start > 0 && text.codeUnitAt(m.start - 1) == 0x5c) continue;
+      if (comments.any((c) => m.start >= c.$1 && m.start < c.$2)) continue;
+      if (m.start > at) _addText(out, text.substring(at, m.start), MdStyle.none, null);
       out.add(_rawImage(m.group(0)!));
       at = m.end;
     }
-    if (at < t.length) _addText(out, t.substring(at), style, link);
+    if (at < text.length) _addText(out, text.substring(at), MdStyle.none, null);
+    return MdInlines(out);
   }
 
   /// A paragraph, or a picture block when it holds nothing but pictures.

@@ -229,8 +229,8 @@ final class MdListItem {
   /// `null` for an ordinary item, otherwise a task item (`- [ ]` / `- [x]`).
   final bool? checked;
 
-  /// The item's content: a paragraph first, then any blocks (nested lists,
-  /// continuation paragraphs, code).
+  /// The item's content: the paragraphs, pictures and other blocks an item
+  /// holds, in order (nested lists, continuation paragraphs, code).
   final List<MdBlock> blocks;
 
   bool get isTask => checked != null;

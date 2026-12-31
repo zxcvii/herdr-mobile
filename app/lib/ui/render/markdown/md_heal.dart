@@ -496,12 +496,19 @@ bool _startsTag(int c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) |
 
 /// Whether [r] at [i] opens an `<img` tag that has no closing `>` yet (a
 /// picture tag with no attributes is complete and matched before this).
+///
+/// Only a tag that is being written counts: the words after `<img` must start
+/// an attribute (`src="…"`). Prose that merely names the tag (`the <img tag
+/// needs a src`, `- add the <img element`) stays on screen while it streams,
+/// instead of the rest of the paragraph being held back.
 bool _openImgAt(String r, int i) {
   if (i + 4 > r.length) return false;
   if (r.substring(i, i + 4).toLowerCase() != '<img') return false;
-  if (i + 4 == r.length) return true;
-  final c = r.codeUnitAt(i + 4);
-  return _isWs(c) || c == 0x2f;
+  final rest = r.substring(i + 4);
+  if (rest.isEmpty) return true;
+  if (RegExp(r'^\s*$').hasMatch(rest)) return true;
+  if (rest.startsWith('/')) return true;
+  return RegExp(r'''^\s+[A-Za-z_:][A-Za-z0-9_:.\-]*\s*=''').hasMatch(rest);
 }
 
 bool _hasWsOrGt(String r, int from) {
