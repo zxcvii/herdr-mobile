@@ -35,6 +35,13 @@ class _Site {
       rawRequest(info.port, target: target, host: host, headers: {'Cookie': await signIn(), ...headers});
 }
 
+/// Why a visit failed, in the answer's own terms: a `0` is no answer at all,
+/// and the flags say whether the listener never wrote (a timeout) or the
+/// connection ended before the body it announced.
+String _why(TabVisit visit) =>
+    '${visit.page.text} status=${visit.page.status} timedOut=${visit.page.timedOut} '
+    'closedEarly=${visit.page.closedEarly} steps=${visit.steps}';
+
 Future<_Site> _open({FakeFs? fs, WebRead? read, Duration idle = const Duration(minutes: 10)}) async {
   final fake = fs ?? FakeFs();
   fake.addFile('$_root/index.html', '<h1>home</h1>');
@@ -103,7 +110,7 @@ void main() {
       final visit = await openInCustomTab(
         Uri.parse('http://localhost:${site.info.port}/__herdr/open?t=${site.info.token}&to=%2Findex.html'),
       );
-      expect(visit.page.status, 200, reason: visit.page.text);
+      expect(visit.page.status, 200, reason: _why(visit));
       expect(visit.page.text, '<h1>home</h1>');
     });
 
@@ -113,7 +120,7 @@ void main() {
         Uri.parse('http://localhost:${site.info.port}/__herdr/open?t=${site.info.token}&to=%2Findex.html'),
         clickContinue: true,
       );
-      expect(visit.page.status, 200, reason: visit.page.text);
+      expect(visit.page.status, 200, reason: _why(visit));
       expect(visit.page.text, '<h1>home</h1>');
     });
 
