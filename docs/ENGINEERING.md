@@ -137,6 +137,25 @@ desktop and modelled unless said otherwise; none is measured on a phone.
   the machine. A picture the host cannot decode is asked once and remembered.
   Not measured on a phone: the saving over a real radio, and decoding the small
   JPEG in the isolate.
+- **Chat pictures.** A picture an agent writes — `![alt](path)` or a raw
+  `<img src>` — is previewed from wherever its bytes are, once the row is
+  drawn. A path is probed at the places it can name (`resolveRemotePath(probe:
+  true)`): never a search, which walks the machine and belongs to a tap. The
+  bytes then come through the same `ThumbLoader` the file screens use, so at
+  most `thumbParallel` (3) travel at once, the helper's 256 px JPEG is used
+  when the machine can make one, and a file the machine cannot thumb (SFTP) is
+  read and shrunk when it is at most `thumbMaxBytes` (512 KB). The answer is
+  kept under `DiskCache.thumbKey` with the file's stat, so a changed file asks
+  again. The request belongs to the picture, not the row: leaving a row does
+  not cancel an answer another row showing the same picture still needs, and
+  the loader's memory keeps a few megabytes so scrolling back asks nothing. A
+  failed preview says what happened and what the tap does: retry when the file
+  may still appear, open the file (`MdActions.onPath`) when the bytes are the
+  only problem (SFTP, an ambiguous path, a format the phone cannot draw). A
+  `data:` picture is decoded in place, bounded by the inline picture limit, with
+  no request; `http`/`https` is never fetched, because the address may be the
+  machine's own `localhost`. Not measured: the radio cost of scrolling a chat of
+  many path pictures (the per-thumbnail size is the folder list's 9-39 KB).
 - **Search on the host.** `fs.search` walks and filters on the machine and
   sends batches of at most 100 matches as it finds them, so the phone sends
   one request and receives matches, where the SFTP walk costs one round trip
@@ -740,9 +759,10 @@ on zoom; hold only the open photo and its neighbours.
 `data/services/disk_cache.dart`, `DiskCache.shared`: the only cache of fetched
 bytes on disk (named for bytes, not pictures: a file viewer can use it later,
 see below), shared by the photo viewer (whole files up to 12 MB), both
-folder thumbnail loaders (one thumbnail per file under the same `t:` key: the
-helper's 256 px JPEG q70 kept as it came, or, for a file read over SFTP, a 240 px
-JPEG q80 or PNG when the source may be see-through) and the chat pictures
+folder thumbnail loaders and the chat's Markdown pictures (all through
+`ThumbLoader`), one thumbnail per file under the same `t:` key: the helper's
+256 px JPEG q70 kept as it came, or, for a file read over SFTP, a 240 px
+JPEG q80 or PNG when the source may be see-through; and the chat pictures
 of terminal-log sessions (`l:` keeper, `o:` omp). Hard cap 192 MB, trimmed to
 160 MB, least recently used first (recency is the file's modified time, so a
 restart keeps the order); Settings > Storage shows the size (`Cache · 38 MB`)

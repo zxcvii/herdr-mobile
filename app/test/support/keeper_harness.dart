@@ -186,6 +186,7 @@ class KeeperHost {
     return KeeperHost._(home, {
       'HOME': home.path,
       'PATH': '${bin.path}:/usr/bin:/bin',
+      'HERDR_MOBILE_AGENT_DIRS': bin.path,
       'FAKE_ACP_LOG': '${home.path}/agent.jsonl',
       // A herdr on this machine must never get a pane from a test.
       'HERDR_MOBILE_NO_PANE': '1',

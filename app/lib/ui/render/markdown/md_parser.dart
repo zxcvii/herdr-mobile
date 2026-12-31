@@ -10,7 +10,9 @@
 ///    footnotes; strikethrough only for `~~` (GFM also takes a single `~`, which
 ///    turns `20~25 min or 30~35` into struck text); `<br>` is a hard break;
 ///    entities are decoded by the engine; other HTML stays text;
-///  * mapping: raw HTML blocks become paragraphs of their source text, tight
+///  * mapping: raw HTML blocks become paragraphs of their source text (a
+///    `<img …>` in prose or alone becomes a [MdImage], and a paragraph of
+///    nothing but pictures becomes an [MdPicture]), tight
 ///    list items get a paragraph, the task checkbox becomes `MdListItem.checked`,
 ///    images become [MdImage], adjacent runs of one style merge;
 ///  * soft line breaks: `'\n'` in the run text (chat default) or `' '`
@@ -18,8 +20,9 @@
 ///  * chunks: a message is parsed chunk by chunk (`md_chunker.dart`), so the
 ///    result of [parseMd] is exactly what `StreamingMd` freezes.
 ///
-/// Not supported, by design: link reference definitions across chunks (a
-/// `[1]: url` line alone is shown as text), footnotes, math, raw HTML.
+///    Not supported, by design: link reference definitions across chunks (a
+///    `[1]: url` line alone is shown as text), footnotes, math, raw HTML other
+///    than a `<img …>` tag (which is a picture, see above).
 library;
 
 import 'package:markdown/markdown.dart' as md;
@@ -130,8 +133,117 @@ final md.ExtensionSet _extensions = md.ExtensionSet(
     const md.OrderedListWithCheckboxSyntax(),
     const md.AlertBlockSyntax(),
   ],
-  <md.InlineSyntax>[_HtmlBreakSyntax(), _StrikeSyntax(), md.AutolinkExtensionSyntax()],
+  <md.InlineSyntax>[
+    // Before the picture tag: a comment that quotes one is shown, not loaded.
+    _HtmlCommentSyntax(),
+    _RawImgSyntax(),
+    _HtmlBreakSyntax(),
+    _StrikeSyntax(),
+    md.AutolinkExtensionSyntax(),
+  ],
 );
+
+/// A raw `<img …>` with its attributes, quoted or not. The tag itself may hold
+/// no `>` (an attribute's value is the place it would be legal), so the value
+/// pattern owns the quoted spans.
+final _rawImg = RegExp(r"""<img\b(?:[^>"']|"[^"]*"|'[^']*')*>""", caseSensitive: false);
+
+/// `name=value` with the value in any of the three forms HTML allows.
+final _imgAttr = RegExp(r"""([A-Za-z_:][A-Za-z0-9_:.\-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'`=<>]+))""");
+
+/// The entity forms a tag's value can carry (`&amp;`, `&#39;`, `&#x2f;`).
+final _entity = RegExp(r'&(amp|lt|gt|quot|apos|#[0-9]+|#[xX][0-9a-fA-F]+);');
+
+/// The `src` and `alt` of one complete `<img …>` tag, entities decoded. A tag
+/// with no `src` is a picture with no source (the renderer says so).
+MdImage _rawImage(String tag) {
+  final inner = tag.substring(4, tag.length - 1);
+  var src = '';
+  var alt = '';
+  for (final m in _imgAttr.allMatches(inner)) {
+    final value = _decodeEntities(m.group(3) ?? m.group(4) ?? m.group(5) ?? '');
+    switch (m.group(1)!.toLowerCase()) {
+      case 'src':
+        src = value;
+      case 'alt':
+        alt = value;
+    }
+  }
+  return MdImage(alt: alt, src: src);
+}
+
+String _decodeEntities(String s) {
+  if (!s.contains('&')) return s;
+  return s.replaceAllMapped(_entity, (m) {
+    final body = m.group(1)!;
+    switch (body.toLowerCase()) {
+      case 'amp':
+        return '&';
+      case 'lt':
+        return '<';
+      case 'gt':
+        return '>';
+      case 'quot':
+        return '"';
+      case 'apos':
+        return "'";
+    }
+    final hex = body.length > 2 && (body[1] == 'x' || body[1] == 'X');
+    final value = int.tryParse(body.substring(hex ? 2 : 1), radix: hex ? 16 : 10);
+    if (value == null || value <= 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
+      return m.group(0)!;
+    }
+    return String.fromCharCode(value);
+  });
+}
+
+/// The pictures of a picture-only paragraph, or null when it holds any word.
+List<MdImage>? _picturesOnly(MdInlines inl) {
+  if (inl.items.isEmpty) return null;
+  final pictures = <MdImage>[];
+  for (final item in inl.items) {
+    switch (item) {
+      case MdImage():
+        pictures.add(item);
+      case MdBreak():
+        break;
+      case MdSpan():
+        if (item.text.trim().isNotEmpty || item.link != null) return null;
+    }
+  }
+  return pictures.isEmpty ? null : pictures;
+}
+
+/// `<!-- … -->` stays the text it is: a picture tag quoted inside a comment is
+/// shown, never fetched.
+class _HtmlCommentSyntax extends md.InlineSyntax {
+  _HtmlCommentSyntax() : super(r'<!--[\s\S]*?-->', startCharacter: 0x3c);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
+/// A raw `<img …>` in prose is a picture, read at the *source* level so that a
+/// tag the author escaped (`\<img …>`) or encoded (`&lt;img …&gt;`) was already
+/// turned into text before this can match: those show as written, not loaded.
+/// A code span or a fence never reaches here (its syntax consumed the text).
+class _RawImgSyntax extends md.InlineSyntax {
+  _RawImgSyntax() : super(r"""<img\b(?:[^>"']|"[^"]*"|'[^']*')*>""", startCharacter: 0x3c, caseSensitive: false);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final image = _rawImage(match[0]!);
+    parser.addNode(
+      md.Element.empty('img')
+        ..attributes['src'] = image.src
+        ..attributes['alt'] = image.alt,
+    );
+    return true;
+  }
+}
 
 /// `<br>`, `<br/>`, `<br />` (any case) is a hard break.
 class _HtmlBreakSyntax extends md.InlineSyntax {
@@ -174,7 +286,7 @@ class _Mapper {
     void flush() {
       if (run.isEmpty) return;
       final inl = _inlines(run);
-      if (!inl.isEmpty) out.add(MdParagraph(inl));
+      if (!inl.isEmpty) out.add(_paragraph(inl));
       run = [];
     }
 
@@ -185,7 +297,10 @@ class _Mapper {
         if (b != null) out.add(b);
       } else if (n is md.Text && !inlineText) {
         final t = n.text.trim();
-        if (t.isNotEmpty) out.add(MdParagraph(MdInlines([MdSpan(t)])));
+        if (t.isNotEmpty) {
+          final inl = _sourceInlines(t);
+          if (!inl.isEmpty) out.add(_paragraph(inl));
+        }
       } else {
         run.add(n);
       }
@@ -198,7 +313,7 @@ class _Mapper {
     final kids = e.children ?? const <md.Node>[];
     switch (e.tag) {
       case 'p':
-        return MdParagraph(_inlines(kids));
+        return _paragraph(_inlines(kids));
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         return MdHeading(int.parse(e.tag.substring(1)), _inlines(kids));
       case 'hr':
@@ -327,6 +442,8 @@ class _Mapper {
       if (!soft && !style.has(MdStyle.code) && t.contains('\n')) {
         t = t.replaceAll('\n', ' ');
       }
+      // A raw `<img …>` came from `_RawImgSyntax`, which reads the tag where it
+      // was written; code spans and fences show theirs as text.
       _addText(out, t, style, link);
       return;
     }
@@ -351,6 +468,32 @@ class _Mapper {
           _inline(c, s, l, out);
         }
     }
+  }
+
+  /// The inlines of a raw HTML block's text. It never went through the engine's
+  /// inline syntaxes, so it is read here: a `<img …>` is a picture, and one
+  /// written `\<img …>` stays text. Entities were not decoded by the engine
+  /// either, so a `&lt;img` is text by itself.
+  MdInlines _sourceInlines(String text) {
+    final out = <MdInline>[];
+    // A tag quoted inside a comment is the text the author wrote.
+    final comments = [for (final c in RegExp(r'<!--[\s\S]*?-->').allMatches(text)) (c.start, c.end)];
+    var at = 0;
+    for (final m in _rawImg.allMatches(text)) {
+      if (m.start > 0 && text.codeUnitAt(m.start - 1) == 0x5c) continue;
+      if (comments.any((c) => m.start >= c.$1 && m.start < c.$2)) continue;
+      if (m.start > at) _addText(out, text.substring(at, m.start), MdStyle.none, null);
+      out.add(_rawImage(m.group(0)!));
+      at = m.end;
+    }
+    if (at < text.length) _addText(out, text.substring(at), MdStyle.none, null);
+    return MdInlines(out);
+  }
+
+  /// A paragraph, or a picture block when it holds nothing but pictures.
+  MdBlock _paragraph(MdInlines inl) {
+    final pictures = _picturesOnly(inl);
+    return pictures == null ? MdParagraph(inl) : MdPicture(pictures);
   }
 
   void _addText(List<MdInline> out, String text, MdStyle style, String? link) {

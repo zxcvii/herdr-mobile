@@ -24,13 +24,20 @@ class RawReply {
 /// the connection closes. A raw socket, not `HttpClient`: the tests send the
 /// requests a browser would never (odd paths, a foreign Host, no cookie) and
 /// need the headers exactly as the listener wrote them.
+///
+/// [timeout] is the bound on a listener that never writes, not a wait: a
+/// healthy one answers in milliseconds. It was 5 s, and under a full 8-job run
+/// one request in `web_bridge_static_test` expired with `timedOut` while the
+/// listener was fine (a different target on each run, standalone always
+/// green), so the bound is generous enough that a saturated runner is not the
+/// thing that fails; a real hang still does.
 Future<RawReply> rawRequest(
   int port, {
   String method = 'GET',
   String target = '/',
   String? host,
   Map<String, String> headers = const {},
-  Duration timeout = const Duration(seconds: 5),
+  Duration timeout = const Duration(seconds: 30),
 }) async {
   final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
   final h = {'Host': host ?? 'localhost:$port', 'Connection': 'close', ...headers};

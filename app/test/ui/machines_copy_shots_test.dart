@@ -7,7 +7,7 @@
 //
 //   COPY_SHOTS=1 flutter test test/ui/machines_copy_shots_test.dart
 //
-// Output: $COPY_SHOTS_DIR (default /dev/shm/copy_shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
+// Output: $COPY_SHOTS_DIR (default $TMPDIR/herdr-copy-shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
 @TestOn('vm')
 library;
 
@@ -60,7 +60,7 @@ void main() {
     test('copy shots are off (set COPY_SHOTS=1)', () {}, skip: 'set COPY_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['COPY_SHOTS_DIR'] ?? '/dev/shm/copy_shots';
+  final out = Platform.environment['COPY_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-copy-shots';
   setUpAll(() async {
     await loadAppFonts();
     Directory(out).createSync(recursive: true);

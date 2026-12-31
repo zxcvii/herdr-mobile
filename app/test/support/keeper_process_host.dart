@@ -60,6 +60,9 @@ class KeeperProcessHost implements AgentHost {
     final host = KeeperProcessHost._(home, {
       'HOME': home.path,
       'PATH': '${bin.path}:/usr/bin:/bin',
+      // The person's own agents (a real `omp` in /opt/homebrew/bin) must not
+      // answer a test: only this home's wrapper exists to be found.
+      'HERDR_MOBILE_AGENT_DIRS': bin.path,
       'FAKE_ACP_LOG': '${home.path}/agent.jsonl',
       'FAKE_ACP_BUSY_FILE': busy.path,
       'FAKE_ACP_PID_FILE': '${home.path}/agent.pids',

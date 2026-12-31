@@ -181,6 +181,7 @@ ul tight
 Done.
 --- expect
 h1 "Report"
-p img(https://x.y/chart.png)"chart"
+picture
+  img(https://x.y/chart.png) "chart"
 rule
 p "Done."

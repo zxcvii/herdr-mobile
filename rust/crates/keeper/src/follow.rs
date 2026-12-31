@@ -315,10 +315,7 @@ fn follow_target(path: &str, sentence: Option<&str>) -> Result<PathBuf, String> 
         .unwrap_or_default();
     // `os.path.realpath`: resolve symlinks when the file is there, lexically
     // when it is not (a missing log, a `..` that resolves elsewhere).
-    let real = match std::fs::canonicalize(p) {
-        Ok(r) => r,
-        Err(_) => lexical_normalize(p),
-    };
+    let real = real_path(p);
     if !real.starts_with(&home) || !real.to_string_lossy().ends_with(".jsonl") {
         return Err(not_home(p));
     }
@@ -355,6 +352,33 @@ fn lexical_normalize(p: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// `os.path.realpath` for a path that may not exist: the part that is there is
+/// canonicalized, so a file under a symlinked ancestor (`HOME` on macOS is
+/// under `/var`, which is `/private/var`) is the folder it really is; only the
+/// missing tail is normalized lexically. Without this a missing log inside a
+/// HOME reached through a symlink was refused as "not in your home folder"
+/// instead of "cannot read".
+fn real_path(p: &Path) -> PathBuf {
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut here = p;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(here) {
+            let mut out = real;
+            for name in tail.iter().rev() {
+                out.push(name);
+            }
+            return lexical_normalize(&out);
+        }
+        match (here.parent(), here.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name.to_os_string());
+                here = parent;
+            }
+            _ => return lexical_normalize(p),
+        }
+    }
 }
 
 fn trunc(p: &Path, n: usize) -> String {
@@ -972,6 +996,38 @@ fn collect_payloads(v: &Value, out: &mut Vec<String>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::real_path;
+
+    /// The real path of a missing file under a symlinked folder: the folder it
+    /// really is, then the name. macOS makes a temp HOME of `/var/…` and the
+    /// canonical one is `/private/var/…`, which used to look outside HOME.
+    #[test]
+    fn a_missing_file_under_a_symlinked_folder_resolves_through_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&real).expect("mkdir");
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).expect("symlink");
+        let canonical = std::fs::canonicalize(&real).expect("canonical");
+        assert_eq!(
+            real_path(&alias.join("gone.jsonl")),
+            canonical.join("gone.jsonl")
+        );
+        std::fs::write(real.join("there.jsonl"), "{}\n").expect("write");
+        assert_eq!(
+            real_path(&alias.join("there.jsonl")),
+            std::fs::canonicalize(real.join("there.jsonl")).expect("canonical")
+        );
+        assert_eq!(
+            real_path(&alias.join("..").join("real").join("gone.jsonl")),
+            canonical.join("gone.jsonl"),
+            "a `..` in the missing tail is resolved, not followed through the symlink"
+        );
     }
 }
 

@@ -294,6 +294,16 @@ mod tests {
             hooks.fire(Some(&hook), &alert("blocked", "x")),
             Fired::Started
         );
+        // The shell's first line is not instant: a spawn through `pre_exec`
+        // and `/bin/sh` took ~0.3 s on macOS under this test run, longer than
+        // the 200 ms limit below. So wait for the pid it writes (the condition,
+        // not a fixed sleep), then let the reap kill the group. The daemon's
+        // real limit is 5 s, far above any spawn.
+        let end = Instant::now() + Duration::from_secs(20);
+        while !pid_file.exists() {
+            assert!(Instant::now() < end, "the hook never wrote its pid");
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let log = drain(&mut hooks);
         assert_eq!(log.len(), 1, "{log:?}");
         assert!(log[0].starts_with("alert hook killed after"), "{log:?}");

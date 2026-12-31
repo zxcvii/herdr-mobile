@@ -382,7 +382,8 @@ void main() {
       expect(classifyLink('file:///home/u/a.md').$2?.path, '/home/u/a.md');
       expect(classifyLink('#top').$1, MdLinkKind.none);
       expect(classifyLink('javascript:alert(1)').$1, MdLinkKind.none);
-      expect(classifyLink('data:text/html,<b>').$1, MdLinkKind.none);
+      expect(classifyLink('data:text/html,<b>').$1, MdLinkKind.data);
+      expect(classifyLink('data:image/png;base64,AA').$1, MdLinkKind.data);
       expect(classifyLink('//evil.example/x').$1, MdLinkKind.none);
       expect(classifyLink('').$1, MdLinkKind.none);
     });

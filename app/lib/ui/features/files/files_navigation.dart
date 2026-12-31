@@ -204,6 +204,7 @@ Future<PathResolution> resolveRemotePath(
   String? cwd,
   int? line,
   bool search = false,
+  bool probe = false,
   PathHints hints = PathHints.none,
   SearchCancel? cancel,
   void Function(String what)? onLooking,
@@ -217,6 +218,15 @@ Future<PathResolution> resolveRemotePath(
   final done = _settle(head, attempts.first, line, loc.line);
   if (done != null) return done;
   var firstAbs = head.abs;
+
+  // A row being drawn asks one place and nothing more: a search walks the
+  // machine and belongs to a tap, never to paint. `probe` is that promise.
+  if (probe) {
+    throw PathNotFound(
+      pathNotFoundMessage(loc.path, folder: null, worktrees: 0, searched: false, gone: wasTouched(loc.path, hints)),
+      path: loc.path,
+    );
+  }
 
   if (!token.isCancelled) {
     final looking = RemotePath.basename(loc.path);

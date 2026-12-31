@@ -9,10 +9,12 @@ import '../../../data/repositories/agent_session.dart';
 import '../../../data/services/disk_cache.dart';
 import '../../../data/words/elapsed.dart';
 import '../files/file_format.dart' show formatBytes;
+import '../files/photo_files.dart' show remotePhotoItem;
 import '../photos/photo_item.dart';
 import '../photos/photo_viewer.dart';
 import 'content_image_cache.dart';
 import 'content_target.dart';
+import 'path_image.dart';
 import '../../render/visible_text.dart';
 
 /// A picture in a conversation and where it came from.
@@ -62,6 +64,10 @@ List<ThreadPhoto> threadPhotos(AgentSessionState state, {required String agentLa
   return out;
 }
 
+/// A picture the transcript's own list holds: one that carries its bytes, or a
+/// log picture the phone keeps. A [PathImageBlock] is built by the row that
+/// draws it and never appears in the transcript, so it opens alone (with the
+/// origin its caller passes).
 bool _listable(ImageBlock block) => block is LogImageBlock ? DiskCache.shared.knows(block.key) : block.data.isNotEmpty;
 
 /// What a tap on a picture in the transcript can page through: the session
@@ -102,9 +108,20 @@ PhotoItem chatPhotoItem(ThreadPhoto photo, int number, {ImagePreviewCache? cache
     name: given.isNotEmpty ? given : 'image-$number.${imageExtension(block.mimeType)}',
     mime: block.mimeType.isEmpty ? null : block.mimeType,
     origin: photo.origin,
-    source: block is LogImageBlock
-        ? MemoryPhotoSource(() => _logPicture(session, block), size: block.ref.bytes)
-        : MemoryPhotoSource(() => decodeImageDataFor(block), size: base64DecodedLength(block.data)),
+    source: switch (block) {
+      LogImageBlock() => MemoryPhotoSource(() => _logPicture(session, block), size: block.ref.bytes),
+      PathImageBlock() =>
+        session == null
+            ? MemoryPhotoSource(() async => throw const PhotoSourceException('Not available here'), size: block.size)
+            // The file viewer's own source: range reads, EXIF, the same zoom.
+            : remotePhotoItem(
+                session.machine.files,
+                path: block.path,
+                size: block.size,
+                modified: block.modified,
+              ).source,
+      _ => MemoryPhotoSource(() => decodeImageDataFor(block), size: base64DecodedLength(block.data)),
+    },
     placeholder: () => previews.cloneOf(block),
   );
 }

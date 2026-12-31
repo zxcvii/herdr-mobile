@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../../../data/acp/acp_models.dart';
 import '../../../data/observed/log_picture.dart';
 import '../../../data/services/disk_cache.dart' show diskCacheEntryLimit;
+import 'path_image.dart';
 import '../../../data/services/image_decode.dart';
 import '../files/file_format.dart';
 import '../photos/photo_item.dart' show PhotoSourceException;
@@ -217,9 +218,14 @@ class ImagePreviewCache {
   /// What identifies the picture of [block] in the cache. Dart caches a
   /// string's hash, so a lookup costs one pass over the text at most.
   ///
-  /// A [LogImageBlock] has no data: its key is the cache key of its picture
-  /// (it holds a `:`, which base64 never does, so the two cannot collide).
-  static String keyOf(ImageBlock block) => block is LogImageBlock ? block.key : block.data;
+  /// A [LogImageBlock] and a [PathImageBlock] have no data: their key is the
+  /// cache key of their picture (it holds a `:`, which base64 never does, so
+  /// the three cannot collide).
+  static String keyOf(ImageBlock block) => switch (block) {
+    LogImageBlock() => block.key,
+    PathImageBlock() => block.key,
+    _ => block.data,
+  };
 
   /// The entry of [block] (decoding starts at the first call), most recently
   /// used. Pair with [release]. [fetch] brings the bytes of a [LogImageBlock],

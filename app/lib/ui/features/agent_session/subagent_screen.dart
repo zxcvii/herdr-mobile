@@ -455,6 +455,7 @@ class _SubagentSummaryBodyState extends State<SubagentSummaryBody> {
   @override
   Widget build(BuildContext context) => AgentMdScope(
     session: session,
+    pictures: true,
     child: SessionSelect<SubagentRun?>(
       session: session,
       select: (s) => s.subagentRun(runId),

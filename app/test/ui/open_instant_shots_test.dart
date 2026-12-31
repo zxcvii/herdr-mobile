@@ -4,7 +4,7 @@
 //
 //   OPEN_SHOTS=1 flutter test test/ui/open_instant_shots_test.dart
 //
-// Output: $OPEN_SHOTS_DIR (default /dev/shm/opensessions/shots)/<case>-<light|dark>.png
+// Output: $OPEN_SHOTS_DIR (default $TMPDIR/herdr-open-shots)/<case>-<light|dark>.png
 @TestOn('vm')
 library;
 
@@ -117,7 +117,7 @@ void main() {
     test('open shots are off (set OPEN_SHOTS=1)', () {}, skip: 'set OPEN_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['OPEN_SHOTS_DIR'] ?? '/dev/shm/opensessions/shots';
+  final out = Platform.environment['OPEN_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-open-shots';
   setUpAll(() async {
     await loadAppFonts();
     Directory(out).createSync(recursive: true);

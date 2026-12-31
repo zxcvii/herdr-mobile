@@ -5,7 +5,7 @@
 //
 //   PRELOAD_SHOTS=1 flutter test test/ui/board_preload_shots_test.dart
 //
-// Output: $PRELOAD_SHOTS_DIR (default /dev/shm/preload/shots)/<case>-<before|after>-<light|dark>.png
+// Output: $PRELOAD_SHOTS_DIR (default $TMPDIR/herdr-preload-shots)/<case>-<before|after>-<light|dark>.png
 @TestOn('vm')
 library;
 
@@ -21,7 +21,11 @@ import 'board_preload_rig.dart';
 
 void main() {
   final on = Platform.environment['PRELOAD_SHOTS'] == '1';
-  final out = Platform.environment['PRELOAD_SHOTS_DIR'] ?? '/dev/shm/preload/shots';
+  final out = Platform.environment['PRELOAD_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-preload-shots';
+  if (!on) {
+    test('preload shots are off (set PRELOAD_SHOTS=1)', () {}, skip: 'set PRELOAD_SHOTS=1 to render PNGs');
+    return;
+  }
 
   setUpAll(() async {
     await loadAppFonts();

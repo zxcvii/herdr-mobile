@@ -125,9 +125,16 @@ and colour, a quote in the supporting colour.
   in inline code that is nothing but a path, or as a link target opens the
   file viewer at that line, on the session's machine, relative to its folder
   (`AgentMdScope`; in the file viewer relative to the file's folder): the host
-  is asked only on the tap, never while drawing. An image is never fetched: a
-  quiet chip `Image: alt · host`; a tap shows the address in the link sheet
-  (web) or opens the file viewer, which draws pictures (a path).
+  is asked only on the tap, never while drawing. A raw `<img …>` in prose is
+  the same picture as `![alt](… )`; one the author escaped (`\<img …>`) or
+  encoded (`&lt;img …&gt;`) stays the text it is, and so does one inside
+  backticks, a fence or an HTML comment. A `http`/`https` image is never
+  fetched: a quiet chip `Image: alt · host`, and a tap shows the address in the
+  link sheet. A picture the chat draws itself (`MdPictures`, supplied only by
+  `AgentMdScope`) shows a preview instead of the chip: bytes in the message
+  (`data:`) at once, a path on the machine through the shared thumbnail loader;
+  where there is no chat to draw it (the file viewer, a plan), the chip keeps
+  the old behaviour: a tap opens the file viewer, which draws the picture.
 - **What counts as a path** (one detector, `ui/render/terminal/terminal_links.dart`,
   shared by the terminal view and this Markdown, so a token is a link or not
   for the same reason in both). A path is underlined only when it looks like a

@@ -178,7 +178,8 @@ p "</details>"
 === image_block
 ![alt text](https://x.y/a.png)
 --- expect
-p img(https://x.y/a.png)"alt text"
+picture
+  img(https://x.y/a.png) "alt text"
 
 === image_inline
 see ![a](b.png) here

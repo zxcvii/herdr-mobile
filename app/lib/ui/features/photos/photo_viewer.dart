@@ -229,10 +229,14 @@ class PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderState
     );
   }
 
+  // The picture is dark whatever the phone says: chrome over it is white.
+  // The sheets it opens are app surfaces, not part of the picture, so they are
+  // opened from this State's own context, above the override, and read the
+  // app's theme. In a light app the override used to make the sheet's surface
+  // follow the phone while its words followed this one: pale text on white.
   @override
   Widget build(BuildContext context) => Theme(
     data: _theme,
-    // Below the theme: the sheets opened from here are dark too.
     child: Builder(
       builder: (context) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.systemBars(Brightness.dark),
@@ -261,9 +265,9 @@ class PhotoViewerState extends State<PhotoViewer> with SingleTickerProviderState
                 onBack: _close,
                 onInfo: () {
                   Haptics.tick();
-                  unawaited(showPhotoInfo(context, model.currentEntry));
+                  unawaited(showPhotoInfo(this.context, model.currentEntry));
                 },
-                onShare: () => unawaited(_share(context)),
+                onShare: () => unawaited(_share(this.context)),
                 overlay: widget.overlay,
               ),
             ],

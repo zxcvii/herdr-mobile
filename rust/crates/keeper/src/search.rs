@@ -1,5 +1,10 @@
 //! Finding an agent on the host. A non-interactive SSH session has a poor
 //! PATH, so the search also looks where agents are usually installed.
+//!
+//! `HERDR_MOBILE_AGENT_DIRS` (colon-separated) replaces those usual install
+//! places, after `$PATH`: a machine that keeps its agents elsewhere can say so,
+//! and a test of "this agent is not installed" must not find the person's own
+//! copy in `/opt/homebrew/bin` and run it.
 
 use crate::routes::Route;
 use std::os::unix::fs::PermissionsExt;
@@ -9,6 +14,14 @@ use std::path::{Path, PathBuf};
 /// install places under `home`.
 #[must_use]
 pub fn dirs(path_env: &str, home: &Path) -> Vec<PathBuf> {
+    let over = std::env::var("HERDR_MOBILE_AGENT_DIRS").ok();
+    dirs_with(over.as_deref(), path_env, home)
+}
+
+/// [`dirs`] with the overrides named: `Some(dirs)` replaces the usual install
+/// places (an empty string replaces them with nothing), `None` uses them.
+#[must_use]
+pub fn dirs_with(overrides: Option<&str>, path_env: &str, home: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let mut add = |d: PathBuf| {
         if !d.as_os_str().is_empty() && d.is_dir() && !found.contains(&d) {
@@ -17,6 +30,12 @@ pub fn dirs(path_env: &str, home: &Path) -> Vec<PathBuf> {
     };
     for d in path_env.split(':') {
         add(PathBuf::from(d));
+    }
+    if let Some(over) = overrides {
+        for d in over.split(':') {
+            add(PathBuf::from(d));
+        }
+        return found;
     }
     for d in [
         home.join(".local/bin"),
@@ -134,5 +153,21 @@ mod tests {
             1
         );
         assert!(!found.contains(&home.path().join("nope")));
+    }
+
+    #[test]
+    fn the_named_places_replace_the_usual_ones() {
+        let home = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(home.path().join(".local/bin")).expect("mkdir");
+        std::fs::create_dir_all(home.path().join(".cargo/bin")).expect("mkdir");
+        let only = tempfile::tempdir().expect("tempdir");
+        let found = dirs_with(
+            Some(&only.path().display().to_string()),
+            &only.path().display().to_string(),
+            home.path(),
+        );
+        assert_eq!(found, vec![only.path().to_path_buf()]);
+        // Nothing installed anywhere: the person's own agents are not found.
+        assert!(dirs_with(Some(""), "", home.path()).is_empty());
     }
 }

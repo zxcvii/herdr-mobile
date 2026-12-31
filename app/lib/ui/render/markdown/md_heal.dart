@@ -369,6 +369,9 @@ _Heal? _scanInline(String r) {
       final m = _autolink.matchAsPrefix(r, i) ?? _htmlTag.matchAsPrefix(r, i);
       if (m != null) {
         i = m.end;
+      } else if (_openImgAt(r, i)) {
+        cut = i; // a picture tag still arriving: no tag text, no broken picture
+        break;
       } else if (i + 1 < n && _startsTag(r.codeUnitAt(i + 1)) && !_hasWsOrGt(r, i)) {
         cut = i;
         break;
@@ -490,6 +493,23 @@ bool _oddMatch(_Run opener, _Run closer) =>
     !(opener.len % 3 == 0 && closer.len % 3 == 0);
 
 bool _startsTag(int c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c == 0x2f || c == 0x21 || c == 0x3f;
+
+/// Whether [r] at [i] opens an `<img` tag that has no closing `>` yet (a
+/// picture tag with no attributes is complete and matched before this).
+///
+/// Only a tag that is being written counts: the words after `<img` must start
+/// an attribute (`src="…"`). Prose that merely names the tag (`the <img tag
+/// needs a src`, `- add the <img element`) stays on screen while it streams,
+/// instead of the rest of the paragraph being held back.
+bool _openImgAt(String r, int i) {
+  if (i + 4 > r.length) return false;
+  if (r.substring(i, i + 4).toLowerCase() != '<img') return false;
+  final rest = r.substring(i + 4);
+  if (rest.isEmpty) return true;
+  if (RegExp(r'^\s*$').hasMatch(rest)) return true;
+  if (rest.startsWith('/')) return true;
+  return RegExp(r'''^\s+[A-Za-z_:][A-Za-z0-9_:.\-]*\s*=''').hasMatch(rest);
+}
 
 bool _hasWsOrGt(String r, int from) {
   for (var k = from; k < r.length; k++) {

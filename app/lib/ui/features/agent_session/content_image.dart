@@ -13,6 +13,7 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 import '../files/file_format.dart';
 import 'content_chip.dart';
 import 'content_image_cache.dart';
+import 'path_image.dart';
 import 'photo_thread.dart';
 import '../../render/visible_text.dart';
 import 'content_target.dart';
@@ -25,7 +26,10 @@ const imagePreviewMaxHeight = 220.0;
 ///  * with base64 `data`: an inline preview, at most [imagePreviewMaxHeight]
 ///    high, aspect kept, rounded; a tap opens it in the zoom viewer. The bytes
 ///    are decoded off the main isolate when large and the bitmap is shrunk
-///    while it is decoded ([ImagePreviewCache]);
+///    while it is decoded ([ImagePreviewCache]). A picture on the machine
+///    ([PathImageBlock]) draws through [ContentImagePreview] and its `fetch`;
+///    this view only reaches the line below for one, because only its owner
+///    knows the session that can bring the bytes;
 ///  * with only a `uri`: a line, never a download. An `http`/`https` address
 ///    shows `Image · host`, and a tap shows the whole address in the link
 ///    sheet; `file://` and absolute paths open the file viewer on the
@@ -47,7 +51,7 @@ class ImageBlockView extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = block;
     if (b is LogImageBlock) return LogImageView(block: b, cache: cache);
-    if (block.data.isNotEmpty) return _InlineImage(block: block, cache: cache ?? ImagePreviewCache.shared);
+    if (block.data.isNotEmpty) return ContentImagePreview(block: block, cache: cache ?? ImagePreviewCache.shared);
     return ImageReferenceLine(block: block);
   }
 }
@@ -113,7 +117,7 @@ class _LogImageViewState extends State<LogImageView> {
     // Not yet told whether the phone holds this picture: no chip, no placeholder.
     if (!_requested && !DiskCache.shared.indexed && scope != null) return const SizedBox.shrink();
     if (_requested && scope != null) {
-      return _InlineImage(
+      return ContentImagePreview(
         block: block,
         cache: widget.cache ?? ImagePreviewCache.shared,
         fetch: () => scope.session.loadLogPicture(block.ref),
@@ -168,8 +172,24 @@ class ImageReferenceLine extends StatelessWidget {
   }
 }
 
-class _InlineImage extends StatefulWidget {
-  const _InlineImage({required this.block, required this.cache, this.fetch, this.waited = false});
+class ContentImagePreview extends StatefulWidget {
+  const ContentImagePreview({
+    super.key,
+    required this.block,
+    required this.cache,
+    this.fetch,
+    this.waited = false,
+    this.alt,
+    this.origin,
+  });
+
+  /// The picture's own description (a Markdown `alt`), which a screen reader
+  /// announces instead of the file's name: the agent's words are the meaning.
+  final String? alt;
+
+  /// Where the viewer says the picture came from when it is not a list of the
+  /// transcript's pictures (a Markdown picture of a chat answer).
+  final String? origin;
 
   final ImageBlock block;
   final ImagePreviewCache cache;
@@ -182,10 +202,10 @@ class _InlineImage extends StatefulWidget {
   final Future<Uint8List> Function()? fetch;
 
   @override
-  State<_InlineImage> createState() => _InlineImageState();
+  State<ContentImagePreview> createState() => _ContentImagePreviewState();
 }
 
-class _InlineImageState extends State<_InlineImage> {
+class _ContentImagePreviewState extends State<ContentImagePreview> {
   late ImageEntry _entry;
 
   // A retry is a tap too.
@@ -211,7 +231,7 @@ class _InlineImageState extends State<_InlineImage> {
   }
 
   @override
-  void didUpdateWidget(_InlineImage old) {
+  void didUpdateWidget(ContentImagePreview old) {
     super.didUpdateWidget(old);
     if (ImagePreviewCache.keyOf(old.block) != ImagePreviewCache.keyOf(widget.block) || old.cache != widget.cache) {
       // The cache of the old widget lets its entry go.
@@ -230,9 +250,11 @@ class _InlineImageState extends State<_InlineImage> {
   @override
   Widget build(BuildContext context) {
     final problem = _entry.problem;
-    final logPicture = widget.block is LogImageBlock;
+    // A picture whose bytes a caller brings (a log's, a file's on the machine)
+    // can be tried again; data in the message cannot.
+    final fetched = widget.block is LogImageBlock || widget.block is PathImageBlock;
     if (problem != null) {
-      if (!logPicture) return ImageReferenceLine(block: widget.block, problem: problem);
+      if (!fetched) return ImageReferenceLine(block: widget.block, problem: problem);
       // A fetch that failed can be tried again; a picture over the limit, a log
       // that is not what it was and a view that cannot fetch it cannot.
       final retryable = _entry.retryable;
@@ -252,20 +274,21 @@ class _InlineImageState extends State<_InlineImage> {
       );
     }
     final image = _entry.image;
-    final name = ImageBlockView.nameOf(widget.block);
+    final alt = (widget.alt ?? '').trim();
+    final name = alt.isNotEmpty ? alt : ImageBlockView.nameOf(widget.block);
     if (image == null) {
       final known = widget.cache.sizeOf(widget.block);
       return LayoutBuilder(
         builder: (context, box) => Align(
           alignment: Alignment.centerLeft,
-          child: _Pending(
+          child: ImagePending(
             // The size the picture had when it was last shown, so the list does
             // not move when it lands; a default for one never seen.
             size: known == null
-                ? _placeholder
+                ? imagePlaceholderSize
                 : _drawSize(known.width, known.height, box.maxWidth, MediaQuery.devicePixelRatioOf(context)),
             // A fetch the person started is a wait they can see: the one spinner, at once.
-            spinner: logPicture && (widget.waited || _retried),
+            spinner: fetched && (widget.waited || _retried),
           ),
         ),
       );
@@ -279,7 +302,7 @@ class _InlineImageState extends State<_InlineImage> {
             scale: 0.985,
             onTap: () {
               Haptics.tick();
-              unawaited(showContentImage(context, widget.block));
+              unawaited(showContentImage(context, widget.block, origin: widget.origin));
             },
             semanticLabel: imageSemanticLabel(widget.block, name),
             minTapSize: kMinTap,
@@ -345,17 +368,17 @@ class _Frame extends StatelessWidget {
 /// wait. The room is reserved from the first frame, so nothing below moves when
 /// the picture lands. A fetch the person started ([spinner]) shows its frame at
 /// once, with the one spinner: that wait is theirs.
-class _Pending extends StatefulWidget {
-  const _Pending({required this.size, required this.spinner});
+class ImagePending extends StatefulWidget {
+  const ImagePending({super.key, required this.size, required this.spinner});
 
   final Size size;
   final bool spinner;
 
   @override
-  State<_Pending> createState() => _PendingState();
+  State<ImagePending> createState() => _ImagePendingState();
 }
 
-class _PendingState extends State<_Pending> {
+class _ImagePendingState extends State<ImagePending> {
   Timer? _delay;
   late var _shown = widget.spinner;
 
@@ -370,7 +393,7 @@ class _PendingState extends State<_Pending> {
   }
 
   @override
-  void didUpdateWidget(_Pending old) {
+  void didUpdateWidget(ImagePending old) {
     super.didUpdateWidget(old);
     if (widget.spinner && !_shown) setState(() => _shown = true);
   }
@@ -406,4 +429,4 @@ String imageSemanticLabel(ImageBlock block, String name) =>
     ['Image', if (block.mimeType.isNotEmpty) block.mimeType, if (name.isNotEmpty) visibleText(name)].join(', ');
 
 /// The frame an image that has not loaded (or cannot) holds.
-const _placeholder = Size(120, 96);
+const imagePlaceholderSize = Size(120, 96);

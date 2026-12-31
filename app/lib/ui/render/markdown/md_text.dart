@@ -77,6 +77,9 @@ enum MdLinkKind {
 
   /// `#anchor`, `mailto:`, `javascript:`, anything else: shown as plain text.
   none,
+
+  /// A `data:` URI: a picture the message carries in its own text.
+  data,
 }
 
 /// A path target and the line it names.
@@ -90,6 +93,7 @@ typedef _Hit = ({int start, int end, String? url, MdPathTarget? path});
 (MdLinkKind, MdPathTarget?) classifyLink(String url) {
   final u = url.trim();
   if (u.isEmpty || u.startsWith('#')) return (MdLinkKind.none, null);
+  if (u.length > 5 && u.substring(0, 5).toLowerCase() == 'data:') return (MdLinkKind.data, null);
   final lower = u.length > 8 ? u.substring(0, 8).toLowerCase() : u.toLowerCase();
   if (lower.startsWith('http://') || lower.startsWith('https://')) {
     final host = Uri.tryParse(u)?.host ?? '';
@@ -284,9 +288,9 @@ class _MdInlineTextState extends State<MdInlineText> {
               _ => null,
             };
             // `[x]()` and a label whose address is still arriving read as a
-            // link that cannot be followed yet; an anchor, a `mailto:` or a
-            // script address is not offered at all.
-            final styled = link.isEmpty || kind != MdLinkKind.none;
+            // link that cannot be followed yet; an anchor, a `mailto:`, a
+            // script address or picture data is not offered at all.
+            final styled = link.isEmpty || (kind != MdLinkKind.none && kind != MdLinkKind.data);
             out.add(
               TextSpan(
                 text: text,
