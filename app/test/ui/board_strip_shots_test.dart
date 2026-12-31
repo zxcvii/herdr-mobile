@@ -5,7 +5,7 @@
 //
 //   STRIP_SHOTS=1 flutter test test/ui/board_strip_shots_test.dart
 //
-// Output: $STRIP_SHOTS_DIR (default /dev/shm/board_strip_shots)/<name>-<light|dark>-<w>x<h>[-x1.6].png,
+// Output: $STRIP_SHOTS_DIR (default $TMPDIR/herdr-board-strip-shots)/<name>-<light|dark>-<w>x<h>[-x1.6].png,
 // name = `<tag><frame>`, tag from STRIP_SHOTS_TAG (`before` or `after`).
 @TestOn('vm')
 library;
@@ -33,7 +33,7 @@ void main() {
     test('strip shots are off (set STRIP_SHOTS=1)', () {}, skip: 'set STRIP_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['STRIP_SHOTS_DIR'] ?? '/dev/shm/board_strip_shots';
+  final out = Platform.environment['STRIP_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-board-strip-shots';
   final tag = Platform.environment['STRIP_SHOTS_TAG'] ?? 'after';
   setUpAll(() async {
     await loadAppFonts();

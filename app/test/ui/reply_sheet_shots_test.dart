@@ -5,7 +5,7 @@
 //
 //   REPLY_SHOTS=1 flutter test test/ui/reply_sheet_shots_test.dart
 //
-// Output: $REPLY_SHOTS_DIR (default /dev/shm/reply_shots)/<tag>-<case>-<light|dark>-<w>x<h>[-x1.6].png,
+// Output: $REPLY_SHOTS_DIR (default $TMPDIR/herdr-reply-sheet-shots)/<tag>-<case>-<light|dark>-<w>x<h>[-x1.6].png,
 // tag from REPLY_SHOTS_TAG (`before` or `after`).
 @TestOn('vm')
 library;
@@ -40,7 +40,7 @@ void main() {
     test('reply sheet shots are off (set REPLY_SHOTS=1)', () {}, skip: 'set REPLY_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['REPLY_SHOTS_DIR'] ?? '/dev/shm/reply_shots';
+  final out = Platform.environment['REPLY_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-reply-sheet-shots';
   final tag = Platform.environment['REPLY_SHOTS_TAG'] ?? 'after';
   setUpAll(() async {
     await loadAppFonts();

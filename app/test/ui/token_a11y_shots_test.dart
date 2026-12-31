@@ -6,7 +6,7 @@
 //
 //   TOKEN_SHOTS=1 TOKEN_SHOTS_PHASE=before flutter test test/ui/token_a11y_shots_test.dart
 //
-// Output: $TOKEN_SHOTS_DIR (default /dev/shm/token_shots)/<id>-<phase>-<light|dark>[-320x1.6].png
+// Output: $TOKEN_SHOTS_DIR (default $TMPDIR/herdr-token-shots)/<id>-<phase>-<light|dark>[-320x1.6].png
 // where <phase> is `before` or `after` (TOKEN_SHOTS_PHASE, default `after`).
 @TestOn('vm')
 library;
@@ -77,7 +77,7 @@ void main() {
     test('token shots are off (set TOKEN_SHOTS=1)', () {}, skip: 'set TOKEN_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['TOKEN_SHOTS_DIR'] ?? '/dev/shm/token_shots';
+  final out = Platform.environment['TOKEN_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-token-shots';
   final phase = Platform.environment['TOKEN_SHOTS_PHASE'] ?? 'after';
 
   setUpAll(() async {

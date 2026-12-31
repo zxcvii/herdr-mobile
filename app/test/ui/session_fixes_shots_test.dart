@@ -5,7 +5,7 @@
 //
 //   SESSION_FIX_SHOTS=1 flutter test test/ui/session_fixes_shots_test.dart
 //
-// Output: $SESSION_FIX_SHOTS_DIR (default /dev/shm/session_fix_shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
+// Output: $SESSION_FIX_SHOTS_DIR (default $TMPDIR/herdr-session-fix-shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
 @TestOn('vm')
 library;
 
@@ -33,7 +33,7 @@ void main() {
     test('session fix shots are off (set SESSION_FIX_SHOTS=1)', () {}, skip: 'set SESSION_FIX_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['SESSION_FIX_SHOTS_DIR'] ?? '/dev/shm/session_fix_shots';
+  final out = Platform.environment['SESSION_FIX_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-session-fix-shots';
 
   setUpAll(() async {
     await loadAppFonts();

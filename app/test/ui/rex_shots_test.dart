@@ -7,7 +7,7 @@
 //
 //   REX_SHOTS=1 flutter test test/ui/rex_shots_test.dart
 //
-// Output: $REX_SHOTS_DIR (default /dev/shm/rex_shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
+// Output: $REX_SHOTS_DIR (default $TMPDIR/herdr-rex-shots)/<case>-<light|dark>-<w>x<h>[-x1.6].png
 @TestOn('vm')
 library;
 
@@ -48,7 +48,7 @@ void main() {
     test('rex shots are off (set REX_SHOTS=1)', () {}, skip: 'set REX_SHOTS=1 to render PNGs');
     return;
   }
-  final out = Platform.environment['REX_SHOTS_DIR'] ?? '/dev/shm/rex_shots';
+  final out = Platform.environment['REX_SHOTS_DIR'] ?? '${Directory.systemTemp.path}/herdr-rex-shots';
   setUpAll(() async {
     await loadAppFonts();
     Directory(out).createSync(recursive: true);
