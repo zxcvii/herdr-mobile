@@ -186,6 +186,9 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   void selectMachine(String id) {
     if (id == _machineId) return;
     _machineId = id;
+    // Another machine: its grouped repos are named by branches nobody asked
+    // this connection for yet.
+    connection?.loadBranchesOnce();
     _agent = _rememberedAgent();
     _error = null;
     _forgetCheckouts();
@@ -241,10 +244,18 @@ class NewAgentSessionViewModel extends ChangeNotifier {
       found = await m.api.listWorktrees(cwd: path);
     } on Exception catch (e) {
       debugPrint('herdr: no checkouts for $path on ${m.profile.id}: $e');
-      if (mine == _lookup) _lookedFor = null;
+      if (mine == _lookup) {
+        _lookedFor = null;
+        // A wish is for one act; a failed read must not leave it waiting to
+        // turn a later tap on a checkout into a worktree.
+        if (_preferNewFor == path) _preferNewFor = null;
+      }
       return;
     }
-    if (mine != _lookup || _disposed || found.isEmpty) return;
+    if (mine != _lookup || _disposed || found.isEmpty) {
+      if (mine == _lookup && _preferNewFor == path) _preferNewFor = null;
+      return;
+    }
     _checkouts = found;
     m.noteBranches(found);
     if (wantNew) _choice = const NewWorktree();
@@ -268,7 +279,14 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   /// of another repo is not turned into a worktree by a stale wish.
   void preferNewWorktree(String folder) {
     _preferNewFor = trimTrailingSlash(folder.trim());
-    if (_checkouts != null && _lookedFor == _preferNewFor) chooseCheckout(const NewWorktree());
+    if (_checkouts != null && _lookedFor == _preferNewFor) {
+      chooseCheckout(const NewWorktree());
+    } else if (_lookedFor == _preferNewFor) {
+      // A lookup for this folder is already on its way and was asked before
+      // this wish existed: drop it, so the lookup that follows reads the wish
+      // instead of a silent miss.
+      _forgetCheckouts();
+    }
   }
 
   String? _preferNewFor;
@@ -553,7 +571,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     // person has to repaint the form (its row moves, its count turns loud).
     final shape = [
       for (final g in places)
-        for (final r in g.rows) '${r.path}:${r.status.index}:${r.agentCount}:${r.branch ?? ''}',
+        for (final r in g.rows) '${r.path}:${r.title}:${r.status.index}:${r.agentCount}:${r.secondLine ?? ''}',
     ].join(',');
     return '${machines.map((c) => c.profile.id).join(',')}|$_machineId|${m?.branchesVersion}|$shape';
   }

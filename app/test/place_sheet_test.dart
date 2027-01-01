@@ -6,6 +6,7 @@ import 'package:herdr_mobile/data/models/machine_profile.dart';
 import 'package:herdr_mobile/data/models/places_for_form.dart';
 import 'package:herdr_mobile/data/repositories/machine_connection.dart';
 import 'package:herdr_mobile/data/services/herdr_api.dart';
+import 'package:herdr_mobile/data/services/herdr_transport.dart';
 import 'package:herdr_mobile/ui/core/kit.dart';
 import 'package:herdr_mobile/ui/features/create/place_list.dart' show PlaceRow;
 import 'package:herdr_mobile/ui/features/create/place_sheet.dart';
@@ -30,6 +31,9 @@ class _T extends FakeTransport {
 
   final answers = <String, Map<String, dynamic>>{};
 
+  /// Methods that fail, as a flaky link does for one of several parallel reads.
+  final failing = <String>{};
+
   int callsTo(String method) => calls.where((c) => c.$1 == method).length;
 
   @override
@@ -37,6 +41,9 @@ class _T extends FakeTransport {
     final answer = answers[method];
     if (answer == null) return super.request(method, params);
     calls.add((method, params));
+    if (failing.contains(method)) {
+      return Future.error(const HerdrTransportException('no answer', fatal: false));
+    }
     return Future.value(answer);
   }
 }
@@ -110,7 +117,7 @@ void main() {
   Future<void> openSheet(
     WidgetTester tester, {
     ValueChanged<PlaceEntry>? onPick,
-    ValueChanged<PlaceEntry>? onNew,
+    ValueChanged<String>? onNew,
     VoidCallback? onType,
   }) async {
     await tester.pumpWidget(
@@ -181,7 +188,7 @@ void main() {
 
   testWidgets('New worktree asks for the repo\'s main checkout', (tester) async {
     final asked = <String>[];
-    await openSheet(tester, onNew: (p) => asked.add(p.path));
+    await openSheet(tester, onNew: (path) => asked.add(path));
 
     await tester.tap(find.text('New worktree'));
     await tester.pump();
@@ -231,6 +238,33 @@ void main() {
       isNotEmpty,
       reason: 'what went wrong is said in words the person can act on',
     );
+  });
+
+  testWidgets('New worktree asks for the main checkout even after a search', (tester) async {
+    final asked = <String>[];
+    await openSheet(tester, onNew: (path) => asked.add(path));
+
+    await tester.enterText(find.byType(TextField), 'tab-sync');
+    await tester.pump();
+    expect(find.text('Main checkout'), findsNothing, reason: 'the search left only the linked checkout');
+
+    await tester.tap(find.text('New worktree'));
+    await tester.pump();
+    expect(asked, [_primary], reason: 'the repo, never the row a filter left in front');
+  });
+
+  testWidgets('a branch read that failed is asked again next time', (tester) async {
+    transport.failing.add('worktree.list');
+    await openSheet(tester);
+    expect(machine.branchesEveryAsked, isFalse, reason: 'nothing answered, so nothing was asked');
+    expect(find.text('audit-loop'), findsNothing);
+
+    transport.failing.clear();
+    await tester.pumpWidget(const SizedBox());
+    await openSheet(tester);
+
+    expect(find.text('audit-loop'), findsOneWidget, reason: 'the retry found the closed checkout');
+    expect(machine.branchesEveryAsked, isTrue);
   });
 
   testWidgets('the sheet reads branches once, and a second open costs nothing', (tester) async {

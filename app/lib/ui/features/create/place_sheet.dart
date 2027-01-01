@@ -31,7 +31,7 @@ Future<void> openPlaceSheet(
   required List<PlaceGroup> Function() groups,
   required String selected,
   required ValueChanged<PlaceEntry> onPick,
-  required ValueChanged<PlaceEntry> onNewWorktree,
+  required ValueChanged<String> onNewWorktree,
   required VoidCallback onTypePath,
 }) => showAppSheet<void>(
   context,
@@ -59,7 +59,7 @@ class _PlaceSheet extends StatefulWidget {
   final List<PlaceGroup> Function() groups;
   final String selected;
   final ValueChanged<PlaceEntry> onPick;
-  final ValueChanged<PlaceEntry> onNewWorktree;
+  final ValueChanged<String> onNewWorktree;
   final VoidCallback onTypePath;
 
   @override
@@ -138,7 +138,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     return [
       for (final group in groups)
         if (group.rows.where((r) => _matches(group, r, q)).toList() case final rows when rows.isNotEmpty)
-          PlaceGroup(label: group.label, repoKey: group.repoKey, rows: rows),
+          PlaceGroup(label: group.label, repoKey: group.repoKey, rows: rows, mainCheckout: group.mainCheckout),
     ];
   }
 
@@ -154,10 +154,10 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     widget.onPick(place);
   }
 
-  void _newWorktree(PlaceEntry primary) {
+  void _newWorktree(String mainCheckout) {
     Haptics.tick();
     Navigator.of(context).pop();
-    widget.onNewWorktree(primary);
+    widget.onNewWorktree(mainCheckout);
   }
 
   Future<void> _open(PlaceEntry place) async {

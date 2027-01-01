@@ -208,6 +208,52 @@ void main() {
     expect(picked, ['/w/workspace-lists']);
   });
 
+  testWidgets('a repo of linked checkouts still offers its main checkout', (tester) async {
+    final asked = <String>[];
+    await tester.pumpWidget(
+      _app(
+        PlaceGroupView(
+          group: PlaceGroup(
+            label: 'herdr-mobile',
+            repoKey: '/w/.git',
+            // What the two-row cap leaves: both blocked, both linked.
+            mainCheckout: '/w/herdr-mobile',
+            rows: [
+              PlaceEntry(
+                title: 'workspace-lists',
+                path: '/w/herdr-mobile/.herdr/wl',
+                kind: PlaceKind.checkout,
+                status: AgentStatus.blocked,
+                agentCount: 1,
+                rank: 0,
+                repoKey: '/w/.git',
+                branch: 'feat/wl',
+                isLinked: true,
+              ),
+              PlaceEntry(
+                title: 'tab-sync',
+                path: '/w/herdr-mobile/.herdr/tab-sync',
+                kind: PlaceKind.checkout,
+                status: AgentStatus.blocked,
+                agentCount: 1,
+                rank: 1,
+                repoKey: '/w/.git',
+                branch: 'feat/tab-sync',
+                isLinked: true,
+              ),
+            ],
+          ),
+          onPick: (_) {},
+          selected: '',
+          onNewWorktree: asked.add,
+        ),
+      ),
+    );
+    await tester.tap(find.byType(CircleButton));
+    await tester.pump();
+    expect(asked, ['/w/herdr-mobile'], reason: 'worktree.create starts from the repo, never a linked folder');
+  });
+
   testWidgets('a machine with one repo of one checkout has no Show all row', (tester) async {
     final snapshot = snapshotOf(
       workspaces: [

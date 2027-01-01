@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../words/plural.dart';
+import '../words/place_name.dart' show shortPath;
 import 'herdr_models.dart';
 import 'places.dart';
 
@@ -59,6 +60,11 @@ class PlaceEntry {
   /// several open checkouts, or a checkout herdr has closed).
   final String? branch;
 
+  /// What the row's second line says: the branch where it decides something,
+  /// and the folder's own path tail for a folder no repo owns (two `notes`
+  /// folders are otherwise the same row).
+  String? get secondLine => branch ?? (kind == PlaceKind.folder ? shortPath(path) : null);
+
   /// True for a linked worktree, false for a repo's primary checkout.
   final bool isLinked;
 
@@ -77,7 +83,12 @@ class PlaceEntry {
 /// no repo header of their own.
 @immutable
 class PlaceGroup {
-  const PlaceGroup({required this.label, required this.rows, this.repoKey});
+  const PlaceGroup({required this.label, required this.rows, this.repoKey, this.mainCheckout});
+
+  /// The repo's primary checkout, whatever rows this group is currently
+  /// showing: a search filter or the two-row cap hands over a subset, and
+  /// `New worktree` must still start from the repo.
+  final String? mainCheckout;
 
   /// The repo's name, or the section's (`Single checkouts`, `Other folders`).
   final String label;
@@ -145,7 +156,10 @@ List<PlaceGroup> placesForForm(
   }
 
   int rankOf(String path, {String? workspaceId}) {
-    final i = recent.indexOf(path);
+    // The same containment rule as everywhere else here: a pane working in
+    // `<checkout>/app/lib` is a pane in that checkout, so that repo is the
+    // newest one, not the last.
+    final i = recent.indexWhere((cwd) => cwd == path || cwd.startsWith('$path/'));
     if (i >= 0) return i;
     final w = workspaceId == null ? null : workspaces[workspaceId];
     // No pane sits there: fall back to herdr's own order, after everywhere a
@@ -185,7 +199,16 @@ List<PlaceGroup> placesForForm(
     ];
     if (rows.isEmpty) continue;
     rows.sort(_insideRepo);
-    repoGroups.add(PlaceGroup(label: g.repoName, repoKey: g.repoKey, rows: rows));
+    repoGroups.add(
+      PlaceGroup(
+        label: g.repoName,
+        repoKey: g.repoKey,
+        rows: rows,
+        // The primary checkout, from the whole repo rather than from what a
+        // caller later shows.
+        mainCheckout: rows.firstWhere((r) => !r.isLinked, orElse: () => rows.first).path,
+      ),
+    );
   }
 
   final singleRows = <PlaceEntry>[

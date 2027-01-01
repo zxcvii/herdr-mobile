@@ -112,16 +112,5 @@ class MachineField extends StatelessWidget {
   }
 }
 
-/// `…/workspace/herdr-mobile`: the last two segments, cut from the front when
-/// still long, so the tail of a folder no repo owns fits one row. A place that
-/// belongs to a repo is named by its folder and branch instead (see
-/// `places_for_form.dart`).
-String shortPath(String path, {int max = 26}) {
-  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
-  final tail = parts.length <= 2 ? parts.join('/') : '…/${parts.sublist(parts.length - 2).join('/')}';
-  if (tail.length <= max) return tail;
-  return '…${tail.substring(tail.length - (max - 1))}';
-}
-
 /// The field's height at one line of input, matching the kit's text fields.
 const fieldMinHeight = 46.0;

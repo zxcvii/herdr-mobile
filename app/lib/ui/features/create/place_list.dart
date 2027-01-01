@@ -75,7 +75,7 @@ class PlaceRow extends StatelessWidget {
     return ListRow(
       title: place.title,
       leading: StatusGlyph(status: closed ? AgentStatus.idle : place.status, size: IconSize.lead, dim: closed),
-      subtitle: place.branch,
+      subtitle: place.secondLine,
       subtitleStyle: Mono.small,
       subtitleColor: ds.textMuted,
       trailing: trailing.isEmpty ? null : Row(mainAxisSize: MainAxisSize.min, children: spaced(trailing)),
@@ -180,8 +180,9 @@ class PlaceGroupView extends StatelessWidget {
   /// Opens a closed checkout of this group.
   final ValueChanged<PlaceEntry>? onOpen;
 
-  /// Prefills the form with a new worktree of this group's repo.
-  final ValueChanged<PlaceEntry>? onNewWorktree;
+  /// Prefills the form with a new worktree of this group's repo, from the
+  /// repo's own main checkout (a path, never a row that a filter left in front).
+  final ValueChanged<String>? onNewWorktree;
 
   final double inset;
 
@@ -205,9 +206,9 @@ class PlaceGroupView extends StatelessWidget {
       ],
     ];
     final newWorktree = onNewWorktree;
-    final primary = group.rows.isEmpty
-        ? null
-        : group.rows.firstWhere((r) => !r.isLinked, orElse: () => group.rows.first);
+    // The repo's own main checkout, not whatever row a search or the cap left
+    // in front of the person: `worktree.create` starts from the repo.
+    final primary = group.mainCheckout;
     final header = PlaceGroupHeader(
       label: group.label,
       count: count ?? group.rows.length,
@@ -280,7 +281,7 @@ class PlaceList extends StatefulWidget {
   final ValueChanged<PlaceEntry> onPick;
   final VoidCallback onShowAll;
   final ValueChanged<PlaceEntry>? onOpen;
-  final ValueChanged<PlaceEntry>? onNewWorktree;
+  final ValueChanged<String>? onNewWorktree;
   final int limit;
 
   /// The places in the order the groups give them.
@@ -377,7 +378,7 @@ class _PlaceListState extends State<PlaceList> {
         for (final (i, (group, rows)) in shown.indexed) ...[
           if (i > 0) const SizedBox(height: Gap.sm),
           PlaceGroupView(
-            group: PlaceGroup(label: group.label, repoKey: group.repoKey, rows: rows),
+            group: PlaceGroup(label: group.label, repoKey: group.repoKey, rows: rows, mainCheckout: group.mainCheckout),
             // The header says how many checkouts the repo has, not how many of
             // them the cap had room for.
             count: group.rows.length,

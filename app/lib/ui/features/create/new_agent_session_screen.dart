@@ -104,7 +104,6 @@ class _FormState extends State<_Form> {
       _filled = prefill.folder;
       _filledFor = prefill.machineId;
       _folder.text = _filled;
-      if (prefill.newWorktree) _vm.preferNewWorktree(prefill.folder);
       // A duplicate's folder is known: look at once, not after a pause.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _lookUpNow();
@@ -181,9 +180,9 @@ class _FormState extends State<_Form> {
 
   /// A repo's `New worktree`: the folder first, then the choice, which the
   /// view model applies when the folder's checkouts land.
-  void _startNewWorktree(PlaceEntry place) {
-    _folder.text = place.path;
-    _vm.preferNewWorktree(place.path);
+  void _startNewWorktree(String mainCheckout) {
+    _folder.text = mainCheckout;
+    _vm.preferNewWorktree(mainCheckout);
     _lookUpNow();
   }
 
@@ -200,8 +199,8 @@ class _FormState extends State<_Form> {
       onPick: (place) {
         if (mounted) _pickPlace(place);
       },
-      onNewWorktree: (place) {
-        if (mounted) _startNewWorktree(place);
+      onNewWorktree: (path) {
+        if (mounted) _startNewWorktree(path);
       },
       onTypePath: () {
         if (mounted) _folderFocus.requestFocus();

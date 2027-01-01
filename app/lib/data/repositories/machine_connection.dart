@@ -302,7 +302,10 @@ class MachineConnection extends ChangeNotifier {
               test: (e) => e is HerdrApiException || e is HerdrTransportException || e is TimeoutException,
             ),
     ]);
-    if (every && lists.any((l) => l != null)) _branchesEveryAsked = true;
+    // Only a round that answered for every repo counts as asked: one timed-out
+    // call would otherwise hide that repo's branch and its closed checkout for
+    // the connection's life, and the sheet would never ask again.
+    if (every && lists.every((l) => l != null)) _branchesEveryAsked = true;
     noteBranches([for (final l in lists) ...?l]);
     for (final (i, list) in lists.indexed) {
       if (list != null) _noteClosed(reads[i].$1, list);

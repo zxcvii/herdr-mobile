@@ -63,6 +63,7 @@ void main() {
       expect(folders.repoKey, isNull);
       expect([for (final r in folders.rows) r.title], ['notes']);
       expect(folders.rows.single.kind, PlaceKind.folder);
+      expect(folders.rows.single.secondLine, '…/u/notes', reason: 'two `notes` folders are otherwise one row');
     });
 
     test('no places at all is no groups', () {

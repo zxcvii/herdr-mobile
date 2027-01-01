@@ -1,7 +1,9 @@
 // What the form's view model offers the place list, and what it asks for.
+import 'dart:async';
 import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:herdr_mobile/data/services/herdr_transport.dart';
 import 'package:herdr_mobile/ui/features/create/new_agent_session_view_model.dart';
 
 import '../support/create_harness.dart';
@@ -190,6 +192,71 @@ void main() {
 
     expect([for (final g in e.vm.places) g.label], isNot(before));
     expect(notified, greaterThan(0), reason: 'the form has to repaint');
+  });
+
+  test('a failed lookup drops the wish instead of turning a later tap into a worktree', () async {
+    final e = await _env(_singleSnapshot());
+    addTearDown(() {
+      e.vm.dispose();
+      e.h.dispose();
+    });
+    var fail = true;
+    e.h.stubs['a']!.on['worktree.list'] = (_) async {
+      if (fail) throw const HerdrTransportException('no answer', fatal: false);
+      return _branchList();
+    };
+
+    e.vm.preferNewWorktree(_primary);
+    await e.vm.lookUp(_primary);
+    expect(e.vm.checkouts, isNull, reason: 'the read failed, as the radio does');
+
+    // The link recovers, and the person taps that same folder.
+    fail = false;
+    await e.vm.lookUp(_primary);
+    expect(e.vm.choice, isA<ThisFolder>(), reason: 'a wish from a failed act must not wait for the next one');
+  });
+
+  test('a wish made while the folder\'s lookup is on its way still wins', () async {
+    final e = await _env(_singleSnapshot());
+    addTearDown(() {
+      e.vm.dispose();
+      e.h.dispose();
+    });
+    final gate = Completer<void>();
+    e.h.stubs['a']!.on['worktree.list'] = (_) async {
+      await gate.future;
+      return _branchList();
+    };
+
+    final first = e.vm.lookUp(_primary); // the row tap's own read
+    e.vm.preferNewWorktree(_primary); // New worktree, before the answer lands
+    gate.complete();
+    await first;
+    await e.vm.lookUp(_primary); // what the screen runs right after the tap
+
+    expect(e.vm.choice, isA<NewWorktree>());
+  });
+
+  test('a renamed workspace repaints the form', () async {
+    final e = await _env(_singleSnapshot());
+    addTearDown(() {
+      e.vm.dispose();
+      e.h.dispose();
+    });
+    var notified = 0;
+    e.vm.addListener(() => notified++);
+
+    final before = e.vm.places.first.rows.first.title;
+    final renamed = _singleSnapshot();
+    (renamed['workspaces'] as List).first as Map<String, dynamic>
+      ..['label'] = 'review the rail'
+      ..['worktree'] = _primaryAt(_primary);
+    e.h.stubs['a']!.snapshot = renamed;
+    await e.h.connection('a').refresh();
+    await pumpEventQueue(times: 20);
+
+    expect(e.vm.places.first.rows.first.title, isNot(before));
+    expect(notified, greaterThan(0));
   });
 
   test('New worktree is chosen as soon as the folder\'s checkouts are known', () async {
