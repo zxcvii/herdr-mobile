@@ -35,10 +35,10 @@ permission request and a scraped prompt both fill it: `PromptInfo.subject` /
 `QuickReply.risk` (Approvals) are that shared model. Opening a row opens the
 pane (terminal) or the transcript (agent).
 
-### Starting a session as a terminal
+### Starting a session in a herdr tab
 
 A start can also be the agent's own command in a pane, not a keeper: the
-new-session form's `Terminal` mode (**Chat (ACP)** stays the default, nothing
+new-session form's `Herdr tab` mode (**Chat (ACP)** stays the default, nothing
 remembered). `TerminalLaunch`
 (`app/lib/data/repositories/terminal_launch.dart`) picks the workspace whose
 folder holds the session folder (deepest wins, a linked worktree's own among
@@ -48,13 +48,88 @@ with `workspace.create` named `<agent> · <folder>`; adds a tab with
 own command — `AgentRoute.tui` (`omp`, `claude`, `cursor-agent`), never the
 npx ACP adapter — into the pane with `pane.send_input`, each word quoted by
 `quoteShell`. No keeper is started, so the tab is an ordinary pane: the agent's
-own TUI at the desk, and on the phone its terminal view plus its chat whenever
-the machine reports `agent_session` for it. Absent by design: the keeper's
+own TUI at the desk, and on the phone its chat. Absent by design: the keeper's
 session list, keeper resume and ACP history. A shell that cannot start the
 command is read back from `pane.read` and reported with the shell's own line;
-the tab stays so the person can fix it or close it. The start opens the pane in
-its terminal view (`AgentView.terminal`), not the "Open agents as" setting.
-Not run on a phone against a live machine.
+the tab stays so the person can fix it or close it.
+
+The start opens the pane as **its chat** (`openAgent(..., view: AgentView.chat)`,
+whatever `Open agents as` says: that setting is for agents already running, and
+this mode's promise is the chat). Where the log cannot be followed at all — an
+agent with no observed kind, or one marked unlinked — the terminal opens instead.
+
+**A chat before the log exists.** An agent writes its transcript with its first
+message, so a pane started from the phone has no log yet. On a machine running
+herdr-core the chat opens anyway: empty, `Waiting for the transcript`
+(`TranscriptView`'s empty state, `AgentSessionView.transcriptWait`), with the
+reason (`OmpLocator.notYetWhy`: `omp has not written this session yet.`) and the
+word that typing there reaches the agent in its pane. The first message writes
+the log; the host names the file the agent holds open (`backend/hc/session.rs`,
+`agent_session`, at most every 3 s), the pane changes, and the session locates it
+(`NotYet` → `Located` in `observed_session.dart`'s `_follow`).
+
+That wait is only honest where the host finds the log by itself. `OmpLocator`
+and `CodexLocator` return `NotYet` on `Multiplexer.core` and `Unlinked` on herdr
+and rex, where the log needs herdr's report or a hook (the menu's `Read as
+chat…` row) and a chat would wait forever. `ObservedSessions._kindOf` opens the
+waiting chat for `mayLocateLater` kinds on core only. On herdr and rex a pane
+without a session keeps `Show chat`, dimmed, with `Shows once the agent has
+started a session.`
+
+**How the host names the log, and why omp needed a second way.** `session.rs`
+looked for the agent's `.jsonl` among the files its process holds open. omp
+closes that file between turns, so a look while it rests named nothing: the chat
+went blank, or only filled once a look happened to coincide with a write (the
+person saw it after several messages). Two rules now:
+
+- omp writes `<tty>` to `<agent dir>/terminal-sessions/<tty>` (cwd, then the
+  log) for as long as a session lives, and the terminal device is always an open
+  file of the process (`/dev/ttys0NN` on macOS, `/dev/pts/N` on Linux, taken as
+  `pts/3` and `pts3`). `Agent::from_tty` reads it, validates the path as omp's
+  own log (`sessions/<folder>/<file>.jsonl`), and keeps it while idle. Codex has
+  no such map.
+  - The map's mtime must postdate both the terminal's `created_ms` and the
+    foreground process's own start (`ps -o etime`, [`fresh`]): tty numbers are
+    reused across panes, and an agent restarted in the same pane keeps the
+    pane's tty, so a map from the run before it names the previous
+    conversation.
+  - omp names the session folder after the cwd it resolved (macOS `/tmp` is
+    `/private/tmp`), and a map written before it settled can name `-tmp` for a
+    file that sits in `--private-tmp--`, or the reverse. The path is therefore
+    not trusted to exist: if it does not, the file of that exact name is looked
+    for in a sibling folder of `sessions/` (`same_name_beside`). This is the
+    case that left the `tmp` pane's chat empty while its terminal showed the
+    turn: the map named `--private-tmp--/<file>` and the file was in
+    `-tmp/<file>`.
+- A look that finds nothing **keeps** the session it had; only a terminal whose
+  foreground is another program (`bash`) clears it. A chat must not blank because
+  a between-turns look missed (this was the "nothing appears after a message"
+  bug on the phone, together with the empty-chat wait below).
+- The look is **retried for every agent terminal**, not only for one without a
+  session: `Model::relink_agents` runs on every `Live::refresh` and on a 5 s beat
+  of its own (`RELINK_EVERY`, thread `hc-relink`). The first look can miss (the
+  agent writes its session after it starts, and macOS's `lsof` is throttled per
+  terminal to 3 s), a rested agent sends no event to hang a retry on, and
+  nothing is sent when its session *moves* under it — `/clear`, or a restarted
+  agent (`omp` rotates its log and rewrites the map). Without the sweep a chat
+  stayed on `Waiting for the transcript` for ever while the terminal had the
+  whole turn, and kept the previous conversation after `/clear`.
+  - Cheap by construction: the tty a pane's foreground holds never changes for
+    the pane's life, so `link` hands it back and `Model.ttys` keeps it; a beat
+    on a known tty is `session::link_map` — a stat and a read of the agent's own
+    map, no `lsof` at all. Only a terminal whose tty is unknown pays for
+    `lsof`, and `ttys` forgets the entries of a terminal that was removed,
+    lost or finished.
+
+**Typing into a chat that has no log yet.** The composer is live (`NotYet`
+counts as ready), and the message is typed into the pane. Its row stays in the
+chat (`ObservedAgentSession._sent`, `_sentNoLog`) until the log arrives, which
+replaces it: without that, the field cleared and the chat said nothing, and
+`_confirmSent`'s 10-second "isn't in the agent's log yet" would blame the agent
+for a message that went. `_lookForLogAgain` looks at 0.4, 1, 2 and 4 s after a
+send (the host's look is throttled to once per 3 s), and `_relocate` nudges the
+wait's own 5→30 s turn when a path appears. Not run on a phone against a live
+machine.
 
 ## Data model (built)
 
