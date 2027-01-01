@@ -99,7 +99,15 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   List<PlaceGroup> _withClosed() => [
     for (final group in widget.groups())
       if (_closedOf(group) case final closed when closed.isNotEmpty)
-        PlaceGroup(label: group.label, repoKey: group.repoKey, rows: [...group.rows, ...closed])
+        PlaceGroup(
+          label: group.label,
+          repoKey: group.repoKey,
+          rows: [...group.rows, ...closed],
+          // A repo whose primary checkout is closed has no row to name it:
+          // herdr's own list does, and the sheet just read it.
+          mainCheckout:
+              group.mainCheckout ?? (group.repoKey == null ? null : widget.machine.repoRootOf(group.repoKey!)),
+        )
       else
         group,
   ];
