@@ -1,0 +1,429 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../data/models/herdr_models.dart' show AgentStatus;
+import '../../../data/models/places_for_form.dart';
+import '../../../data/words/plural.dart';
+
+import 'package:herdr_mobile/ui/core/kit.dart';
+
+/// One place as a row: a checkout of a repo, or a folder on its own.
+///
+/// The title is the folder (or `Main checkout`), the branch under it only where
+/// it decides which place this is, and the label's shape carries what runs
+/// there: a row that needs the person is the loud one, everything else is quiet.
+class PlaceRow extends StatelessWidget {
+  const PlaceRow({
+    super.key,
+    required this.place,
+    required this.onPick,
+    this.selected = false,
+    this.onOpen,
+    this.inset = formInset,
+    this.deaf = false,
+  });
+
+  final PlaceEntry place;
+
+  /// The row's own tap: fills the folder with [PlaceEntry.path]. A closed
+  /// checkout has none (its [onOpen] is the only action).
+  final ValueChanged<PlaceEntry> onPick;
+
+  /// Whether this is the place the folder already names.
+  final bool selected;
+
+  /// Opens a checkout herdr has closed, then fills the folder.
+  final ValueChanged<PlaceEntry>? onOpen;
+
+  /// Where the row's text starts: 16 inside a form card, `Gap.gutter` in a
+  /// sheet whose rows run edge to edge.
+  final double inset;
+
+  /// Its place in the list changed a moment ago: the row takes no tap until
+  /// [Dwell.tapGuard] passes, so a finger aimed at the row that was here does
+  /// not land on the one that moved up (`herdr-design`, nothing moves under
+  /// the thumb and takes a tap).
+  final bool deaf;
+
+  /// A form card's inner inset: the fields above say where their text starts,
+  /// so a row does not start anywhere else.
+  static const formInset = Gap.lg;
+
+  /// A row is never shorter than this, one line or two.
+  static const minHeight = 56.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final closed = place.closed;
+    final count = place.countLabel;
+    final trailing = <Widget>[
+      if (count.isNotEmpty)
+        Text(
+          count,
+          style: Type.label.copyWith(color: place.needsYou ? ds.blockedText : ds.textMuted, fontFeatures: Type.tabular),
+        ),
+      if (closed) Text('closed', style: Type.label.copyWith(color: ds.textMuted)),
+      if (closed && onOpen != null && !deaf)
+        TextAction(label: 'Open', semanticLabel: 'Open ${place.title}', onTap: () => onOpen!(place)),
+      if (selected && !closed) Icon(LucideIcons.check, size: IconSize.row, color: ds.accentText),
+    ];
+    // A checkout herdr closed is dimmed in its shape and stepped down in its
+    // words, never faded as a whole row (its words still have to be read).
+    return ListRow(
+      title: place.title,
+      leading: StatusGlyph(status: closed ? AgentStatus.idle : place.status, size: IconSize.lead, dim: closed),
+      subtitle: place.branch,
+      subtitleStyle: Mono.small,
+      subtitleColor: ds.textMuted,
+      trailing: trailing.isEmpty ? null : Row(mainAxisSize: MainAxisSize.min, children: spaced(trailing)),
+      horizontalInset: inset,
+      selected: selected && !closed,
+      dim: closed,
+      onTap: (closed || deaf) ? null : () => onPick(place),
+      padding: const EdgeInsets.symmetric(vertical: Gap.md),
+      semanticLabel: place.countLabel.isEmpty ? null : '${place.title}, ${place.countLabel}',
+    );
+  }
+}
+
+/// The trailing parts of a row, [Gap.sm] apart: a count, a word, a tick are
+/// three facts and must not run into one another.
+List<Widget> spaced(List<Widget> parts) => [
+  for (final (i, w) in parts.indexed) ...[if (i > 0) const SizedBox(width: Gap.sm), w],
+];
+
+/// The header over a run of places: a repo's name and its count, then either
+/// a `＋` (into a card, where a word would compete with the form) or the word
+/// `New worktree` (in the sheet, where the person is choosing deliberately).
+///
+/// A compact sibling of [SectionLabel]: same type tokens, but its padding fits
+/// a form card's 16 dp inset instead of a screen's gutter.
+class PlaceGroupHeader extends StatelessWidget {
+  const PlaceGroupHeader({
+    super.key,
+    required this.label,
+    required this.count,
+    this.inset = PlaceRow.formInset,
+    this.trailing,
+  });
+
+  final String label;
+  final int count;
+  final double inset;
+
+  /// A repo's `＋` or `New worktree`; null for a section's header.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: inset, end: inset, top: Gap.sm, bottom: Gap.hair),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Type.labelStrong.copyWith(color: ds.textSecondary),
+            ),
+          ),
+          const SizedBox(width: Gap.sm),
+          Text(
+            '· $count',
+            style: Type.label.copyWith(color: ds.textMuted, fontFeatures: Type.tabular),
+          ),
+          if (trailing case final t?) ...[const SizedBox(width: Gap.sm), t],
+        ],
+      ),
+    );
+  }
+}
+
+/// A group of places: its header, then its rows behind one hairline rail so a
+/// repo reads as one thing without a card. A section without a rail (the
+/// places that have no repo) is the same widget with [rail] false.
+class PlaceGroupView extends StatelessWidget {
+  const PlaceGroupView({
+    super.key,
+    required this.group,
+    required this.onPick,
+    required this.selected,
+    this.onOpen,
+    this.onNewWorktree,
+    this.inset = PlaceRow.formInset,
+    this.rail = true,
+    this.sheet = false,
+    this.count,
+    this.deaf = false,
+  });
+
+  final PlaceGroup group;
+  final ValueChanged<PlaceEntry> onPick;
+  final String selected;
+
+  /// How many places the repo has, when the rows shown are a search's subset:
+  /// a header says what the repo holds, not what matched.
+  final int? count;
+
+  /// Whether this view is the sheet's: the new-worktree action is then a word,
+  /// because a sheet is where the person is choosing deliberately.
+  final bool sheet;
+
+  /// Rows that just changed place take no tap for [Dwell.tapGuard].
+  final bool deaf;
+
+  /// Opens a closed checkout of this group.
+  final ValueChanged<PlaceEntry>? onOpen;
+
+  /// Prefills the form with a new worktree of this group's repo.
+  final ValueChanged<PlaceEntry>? onNewWorktree;
+
+  final double inset;
+
+  /// A repo's checkouts hang off a rail; a section's rows line up with it.
+  final bool rail;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final rows = <Widget>[
+      for (final (i, place) in group.rows.indexed) ...[
+        if (i > 0) Hairline(indent: inset + 32 + Gap.md, endIndent: inset),
+        PlaceRow(
+          place: place,
+          selected: place.path == selected && !place.closed,
+          onPick: onPick,
+          onOpen: onOpen,
+          inset: inset,
+          deaf: deaf,
+        ),
+      ],
+    ];
+    final newWorktree = onNewWorktree;
+    final primary = group.rows.isEmpty
+        ? null
+        : group.rows.firstWhere((r) => !r.isLinked, orElse: () => group.rows.first);
+    final header = PlaceGroupHeader(
+      label: group.label,
+      count: count ?? group.rows.length,
+      inset: inset,
+      trailing: group.isRepo && newWorktree != null && primary != null
+          ? sheet
+                ? TextAction(
+                    label: 'New worktree',
+                    onTap: () => newWorktree(primary),
+                    semanticLabel: 'New worktree in ${group.label}',
+                  )
+                : CircleButton(
+                    icon: LucideIcons.plus,
+                    tooltip: 'New worktree in ${group.label}',
+                    filled: false,
+                    size: CircleButton.compact,
+                    onPressed: () => newWorktree(primary),
+                  )
+          : null,
+    );
+    if (!rail) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, ...rows]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // One layer per group, stretched to the rows it ties together.
+              // design-lint: allow(raw-size) a hairline rail, 1 dp, like the terminal's outline
+              SizedBox(width: 1, child: ColoredBox(color: ds.hairline)),
+              const SizedBox(width: Gap.sm),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The place list inside the form: two rows, then `Show all N places`.
+///
+/// Capped because the form's height is the scarcest thing it has (the Start bar
+/// owns the bottom), and the sheet is the same list with room to breathe.
+class PlaceList extends StatefulWidget {
+  const PlaceList({
+    super.key,
+    required this.groups,
+    required this.selected,
+    required this.onPick,
+    required this.onShowAll,
+    this.onOpen,
+    this.onNewWorktree,
+    this.staleLine,
+    this.limit = 2,
+  });
+
+  /// Said once over the rows when the machine is not live: these places are
+  /// the last read, not the truth now. Nothing spins and nothing is retried.
+  final String? staleLine;
+
+  final List<PlaceGroup> groups;
+  final String selected;
+  final ValueChanged<PlaceEntry> onPick;
+  final VoidCallback onShowAll;
+  final ValueChanged<PlaceEntry>? onOpen;
+  final ValueChanged<PlaceEntry>? onNewWorktree;
+  final int limit;
+
+  /// The places in the order the groups give them.
+  static List<PlaceEntry> placesOf(List<PlaceGroup> groups) => [for (final g in groups) ...g.rows];
+
+  @override
+  State<PlaceList> createState() => _PlaceListState();
+}
+
+class _PlaceListState extends State<PlaceList> {
+  final Map<String, int> _order = {};
+  Timer? _guard;
+  bool _deaf = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _note(widget.groups);
+  }
+
+  @override
+  void didUpdateWidget(PlaceList old) {
+    super.didUpdateWidget(old);
+    _note(widget.groups);
+  }
+
+  /// A row that changed place is deaf for [Dwell.tapGuard]: the machine
+  /// reorders this list on every event, and a finger aimed at the row that
+  /// was here must not land on the one that moved up.
+  void _note(List<PlaceGroup> groups) {
+    final next = {for (final (i, p) in PlaceList.placesOf(groups).indexed) p.path: i};
+    final moved = next.entries.any((e) => _order[e.key] != null && _order[e.key] != e.value);
+    _order
+      ..clear()
+      ..addAll(next);
+    if (!moved) return;
+    _deaf = true;
+    _guard?.cancel();
+    _guard = Timer(Dwell.tapGuard, () {
+      if (mounted) setState(() => _deaf = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _guard?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final all = PlaceList.placesOf(widget.groups);
+    if (all.isEmpty) return const SizedBox.shrink();
+    // The groups that contribute a row, with only the rows that fit.
+    var left = widget.limit;
+    final shown = <(PlaceGroup, List<PlaceEntry>)>[];
+    for (final g in widget.groups) {
+      if (left <= 0) break;
+      final rows = g.rows.take(left).toList();
+      if (rows.isEmpty) continue;
+      shown.add((g, rows));
+      left -= rows.length;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(bottom: Gap.hair),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Open on this machine',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Type.label.copyWith(color: ds.textSecondary),
+                ),
+              ),
+              // Said once: when the list is capped, `Show all N places` is the
+              // count, and repeating it here squeezed the label at 1.6 scale.
+              if (all.length <= widget.limit) ...[
+                const SizedBox(width: Gap.sm),
+                Text(countOf(all.length, 'place'), style: Type.label.copyWith(color: ds.textMuted)),
+              ],
+            ],
+          ),
+        ),
+        if (widget.staleLine case final line?)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: Gap.xs),
+            child: Text(line, style: Type.caption.copyWith(color: ds.textSecondary)),
+          ),
+        for (final (i, (group, rows)) in shown.indexed) ...[
+          if (i > 0) const SizedBox(height: Gap.sm),
+          PlaceGroupView(
+            group: PlaceGroup(label: group.label, repoKey: group.repoKey, rows: rows),
+            // The header says how many checkouts the repo has, not how many of
+            // them the cap had room for.
+            count: group.rows.length,
+            onPick: widget.onPick,
+            selected: widget.selected,
+            onOpen: widget.onOpen,
+            onNewWorktree: widget.onNewWorktree,
+            rail: group.isRepo,
+            deaf: _deaf,
+          ),
+        ],
+        if (all.length > widget.limit) PlaceShowAllRow(count: all.length, onTap: widget.onShowAll),
+      ],
+    );
+  }
+}
+
+/// `Show all 10 places ›`: the row that opens the sheet.
+class PlaceShowAllRow extends StatelessWidget {
+  const PlaceShowAllRow({super.key, required this.count, required this.onTap, this.inset = PlaceRow.formInset});
+
+  final int count;
+  final VoidCallback onTap;
+  final double inset;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return PressRow(
+      onTap: onTap,
+      minHeight: kMinTap,
+      padding: EdgeInsetsDirectional.only(start: inset - PressRow.inset, end: inset - PressRow.inset),
+      semanticLabel: 'Show all ${countOf(count, 'place')}',
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Show all ${countOf(count, 'place')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Type.labelStrong.copyWith(color: ds.textSecondary),
+            ),
+          ),
+          Icon(LucideIcons.chevronRight, size: IconSize.row, color: ds.textTertiary),
+        ],
+      ),
+    );
+  }
+}

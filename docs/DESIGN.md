@@ -332,7 +332,36 @@ change. Status: **stable** = a catalog entry, a semantics test and this row.
 | `VideoStage`, `VideoSeekBar` | `video_stage.dart` | the one place a video is shown: tap pauses, the end offers Play again, marks only while paused; the seek bar and the time | the release clip's own stage |
 | `AppRefresh` | `refresh.dart` | pull to refresh (a 2 px ring, no disc) | |
 | `FormSection`, `FormPanel`, `FormActionBar` | `form_sections.dart` | forms | |
+| `PlaceRow`, `PlaceGroupHeader`, `PlaceList`, `PlaceShowAllRow` (`ui/features/create/place_list.dart`) | `places_for_form.dart` (data) | a place to start work in: a repo's checkout or a folder on its own — see "The place list" below | the `Wrap` of `AppChip`s of truncated paths (`RecentFolders`), which named nothing |
 | `DrawCheck`, `BrandMark` | `draw_check.dart`, `brand_mark.dart` | the two rare drawn moments | |
+
+**The place list.** One row per place (a herdr space's checkout, or a folder no
+repo owns), a repo's name once in a header with its count, its checkouts on one
+1 dp rail, and two rules that carry the design:
+
+- **Name what differs.** The title is the folder, or `Main checkout` for the
+  repo's primary checkout (`PlaceIndex` + the same rule the machine screen
+  uses); the second line is the branch, in `Mono.small`, **only inside a repo
+  with two or more open checkouts**, where the folder alone cannot tell the
+  twins apart. A repo's single checkout and a plain folder get no branch line:
+  a branch that decides nothing is noise, and a `Branch unknown` placeholder
+  would be a lie dressed as a partial answer. Why: the chip list showed
+  `…/herdr-mobile/tab-sync` and `…/projects/herdr-mobile` — the same weight, the
+  least informative part of each path, and no way to tell the repo from its
+  checkout.
+- **One loud row.** The right side says how many agents work there, in the
+  status colour only when one needs the person; the chosen place rests on
+  `accentWash` with a tick. A checkout herdr closed is dimmed in its glyph and
+  stepped down in its words, carries the word `closed`, and its only action is
+  `Open`.
+
+The list sits inside a form, so it shows **two places** and a
+`Show all N places` row that opens the one `Open in` sheet — the same groups,
+the same order, a search over repo, folder and branch, `New worktree` per repo
+(a word here, a `＋` inline), the closed checkouts, and `Type a path instead`.
+A tap fills the folder field and starts nothing. Order answers "where was I":
+newest first, and inside a repo the place that needs you, then the primary
+checkout, then the linked ones.
 
 **Rows.** Fold secondary facts into one subtitle line (`whereLine`) rather than
 stacking a third line. A row that simply opens its target has no trailing
@@ -636,6 +665,8 @@ that line or the one above. `--report` counts findings per rule and folder;
 - `docs/screens/agent-screens.md`: one agent per screen, the pane and its bar,
   composers, the terminal.
 - `docs/screens/session.md`: the agent session screen.
+- `docs/screens/start-session.md`: the New agent session form — where, which
+  agent, the place list and its sheet.
 - `docs/screens/attach.md`, `photos.md`, `files.md`, `markdown.md`.
 - `docs/screens/web.md`: a page from a machine shown in herdr.
 - `docs/screens/settings.md`: Settings, updates, home's pages, failed links, what

@@ -22,10 +22,7 @@ class Place {
   final bool isLinked;
 
   /// The folder's own name: what the person sees on disk.
-  String get checkoutName {
-    final parts = checkoutPath.split('/').where((s) => s.isNotEmpty);
-    return parts.isEmpty ? '/' : parts.last;
-  }
+  String get checkoutName => folderNameOf(checkoutPath);
 }
 
 /// The workspaces of one repo that herdr groups together.
@@ -39,7 +36,47 @@ class RepoGroup {
   final List<Workspace> checkouts;
 }
 
-String _trimSlash(String path) => path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+/// The last segment of [path]: what the person sees on disk.
+String folderNameOf(String path) {
+  final parts = path.split('/').where((s) => s.isNotEmpty);
+  return parts.isEmpty ? '/' : parts.last;
+}
+
+/// [path] without the trailing slash a pasted folder often carries, so two
+/// spellings of one folder compare equal.
+String trimTrailingSlash(String path) =>
+    path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+
+/// Characters that never belong in a path the phone types into a shell.
+final controlChars = RegExp(r'[\x00-\x1f\x7f]');
+
+/// Most working directories offered as places on their own.
+const maxRecentFolders = 8;
+
+/// Working directories already in use on the machine, for one-tap reuse:
+/// distinct absolute paths, those of agents first. Newest first is herdr's
+/// order, which is what a place list wants: where I was, on top.
+List<String> recentFolders(Snapshot snapshot, {int max = maxRecentFolders}) {
+  final seen = <String>{};
+  final out = <String>[];
+  void add(Pane p) {
+    final cwd = p.cwd;
+    if (cwd == null || !cwd.startsWith('/') || cwd == '/' || controlChars.hasMatch(cwd)) {
+      return;
+    }
+    if (out.length < max && seen.add(cwd)) {
+      out.add(cwd);
+    }
+  }
+
+  for (final p in snapshot.panes) {
+    if (p.isAgent) add(p);
+  }
+  for (final p in snapshot.panes) {
+    if (!p.isAgent) add(p);
+  }
+  return out;
+}
 
 /// Which repo and checkout a folder belongs to, read from the workspaces' git
 /// provenance. Built per snapshot; one instance answers every where-line, so
@@ -58,7 +95,7 @@ class PlaceIndex {
       final place = Place(
         repoKey: wt.repoKey,
         repoName: wt.repoName,
-        checkoutPath: _trimSlash(wt.checkoutPath),
+        checkoutPath: trimTrailingSlash(wt.checkoutPath),
         workspaceId: w.id,
         isLinked: wt.isLinked,
       );
@@ -95,7 +132,7 @@ class PlaceIndex {
 
   /// The workspace herdr has open for the checkout at [path]; null when none.
   String? workspaceAt(String path) {
-    final dir = _trimSlash(path);
+    final dir = trimTrailingSlash(path);
     for (final p in _places) {
       if (p.checkoutPath == dir) return p.workspaceId;
     }
@@ -110,12 +147,14 @@ class PlaceIndex {
   /// Null for no cwd, a relative one, or a folder in no known checkout.
   Place? of(String? cwd) {
     if (cwd == null || !cwd.startsWith('/')) return null;
-    final dir = _trimSlash(cwd);
+    final dir = trimTrailingSlash(cwd);
     Place? best;
     for (final p in _places) {
       final path = p.checkoutPath;
       final inside = dir == path || (path == '/' ? true : dir.startsWith('$path/'));
-      if (inside && (best == null || path.length > best.checkoutPath.length)) best = p;
+      if (inside && (best == null || path.length > best.checkoutPath.length)) {
+        best = p;
+      }
     }
     return best;
   }

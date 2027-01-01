@@ -302,6 +302,7 @@ class MachineConnection extends ChangeNotifier {
               test: (e) => e is HerdrApiException || e is HerdrTransportException || e is TimeoutException,
             ),
     ]);
+    if (every && lists.any((l) => l != null)) _branchesEveryAsked = true;
     noteBranches([for (final l in lists) ...?l]);
     for (final (i, list) in lists.indexed) {
       if (list != null) _noteClosed(reads[i].$1, list);
@@ -310,6 +311,14 @@ class MachineConnection extends ChangeNotifier {
 
   final Map<String, List<WorktreeInfo>> _closed = {};
   final Map<String, String> _repoRoots = {};
+
+  bool _branchesEveryAsked = false;
+
+  /// Whether the one `every: true` read this connection needs has been made: the
+  /// start form's place sheet asks it once (a repo with one checkout is only
+  /// then named by its branch, its closed checkout only then listed). A round
+  /// that failed for every repo leaves it unset, so the next open asks again.
+  bool get branchesEveryAsked => _branchesEveryAsked;
 
   /// The linked checkouts of [repoKey] that herdr has closed, as last read
   /// (their folders are still on the machine). Empty before the first read
