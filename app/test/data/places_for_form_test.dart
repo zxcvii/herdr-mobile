@@ -178,6 +178,31 @@ void main() {
       expect(groups.first.label, 'new', reason: 'a pane was there');
     });
 
+    test('a pane working below a checkout ranks that repo first', () {
+      final snapshot = snapshotOf(
+        workspaces: [
+          wireWorkspace(
+            'w1',
+            worktree: primaryAt('/home/u/workspace/old', repo: 'old'),
+            label: 'old',
+          ),
+          wireWorkspace(
+            'w2',
+            worktree: primaryAt('/home/u/workspace/new', repo: 'new'),
+            label: 'new',
+          ),
+          wireWorkspace(
+            'w3',
+            worktree: linkedAt('/home/u/.herdr/worktrees/new/one', repo: 'new'),
+            label: 'one',
+          ),
+        ],
+        // Not the checkout root: the pane is two folders below it.
+        panes: [wirePaneIn('p1', 'w2', 'w2:t1', cwd: '/home/u/workspace/new/app/lib', agent: 'omp')],
+      );
+      expect(placesForForm(snapshot).first.label, 'new', reason: 'where I was, not where a string matched');
+    });
+
     test('a checkout no pane sits in is still listed', () {
       final snapshot = snapshotOf(
         workspaces: [
