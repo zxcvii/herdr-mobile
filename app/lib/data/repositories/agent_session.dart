@@ -336,6 +336,12 @@ abstract interface class AgentSessionView implements Listenable, AttachTarget {
   /// show or answer; the screen offers the terminal.
   bool get needsTerminal;
 
+  /// Observed only: why its log is not written yet. The chat opens empty and
+  /// waits (`omp has not written this session yet.`), because the agent writes
+  /// its log with the first message, which the person sends from there. Null
+  /// for every other session, and once the log is found.
+  String? get transcriptWait;
+
   /// Observed only: the subagents the agent started, latest state first seen
   /// first. Empty for every other session.
   List<SubagentEntry> get subagents;

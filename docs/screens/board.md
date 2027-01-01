@@ -356,11 +356,14 @@ a menu on another page. Why: the `+` used to open a four-row sheet on the board,
 start a terminal workspace on a machine's screen and add a machine on the
 Machines tab, so the same mark meant three different things.
 
-There is one start form, `New agent session` (an agent over ACP). The phone no
-longer starts bare terminal workspaces: an agent already running in a herdr
-pane still opens, in its terminal or its chat. Why: two forms for one job
-drifted apart (what each remembered, what each accepted), and the agent form
-is the one people use.
+There is one start form, `New agent session`, and `How it starts` says who
+runs the agent: `Chat (ACP)` (the default, a keeper session the phone talks to)
+or `Herdr tab` (the agent's own command in a herdr tab, and it opens as that
+pane's chat, empty until its first message writes the transcript). The phone no
+longer starts bare terminal workspaces: an agent already
+running in a herdr pane still opens, in its terminal or its chat. Why: two
+forms for one job drifted apart (what each remembered, what each accepted),
+and the agent form is the one people use.
 
 **Where in the repo: the `Checkout` row** (`create/checkout_field.dart`). Once
 the typed folder (looked up 500 ms after typing stops, at once after a browse or

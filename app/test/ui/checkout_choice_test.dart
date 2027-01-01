@@ -34,7 +34,7 @@ Map<String, dynamic> _created(String path) => {
 /// The folder a start ran in, whichever mode it started in.
 String? _cwd(StartedLaunch? started) => switch (started) {
   StartedChat(:final session) => session.cwd,
-  StartedTerminal(:final cwd) => cwd,
+  StartedTab(:final cwd) => cwd,
   null => null,
 };
 

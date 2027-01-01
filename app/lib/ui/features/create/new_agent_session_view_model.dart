@@ -29,12 +29,13 @@ String? agentFolderError(String? folder) {
 }
 
 /// How a start runs the agent: as a keeper session over ACP, whose screen is
-/// the chat, or as the agent's own command in a terminal, whose screen is its
-/// pane (terminal and, when the machine reports the session, chat).
-enum LaunchMode { chat, terminal }
+/// the chat (it owns the conversation), or as the agent's own command in a
+/// herdr tab, whose screen is that pane: the chat when the app can follow its
+/// session log, else the terminal, as any pane opens.
+enum LaunchMode { chat, tab }
 
 /// What a start that worked made: a keeper session (the chat) or a pane the
-/// agent runs in (the terminal).
+/// agent runs in.
 sealed class StartedLaunch {
   const StartedLaunch();
 }
@@ -46,9 +47,13 @@ final class StartedChat extends StartedLaunch {
   final AgentSessionView session;
 }
 
-/// A pane in [machineId] running the agent itself, opened as its terminal.
-final class StartedTerminal extends StartedLaunch {
-  const StartedTerminal({required this.machineId, required this.paneId, required this.agentLabel, required this.cwd});
+/// A pane in [machineId] running the agent itself. Opened as its chat whatever
+/// `Open agents as` says — the mode's promise is the chat — and as its terminal
+/// where the app cannot follow the session (herdr, rex, an agent with no
+/// observed log): the shell it was typed into has no session until the agent
+/// starts one.
+final class StartedTab extends StartedLaunch {
+  const StartedTab({required this.machineId, required this.paneId, required this.agentLabel, required this.cwd});
 
   final String machineId;
   final String paneId;
@@ -368,7 +373,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   /// Starts the session in [folder], or in the checkout [choice] names within
   /// its repo; [branch] names the branch of a new worktree (empty: herdr
   /// names it). In [LaunchMode.chat] it starts a keeper session; in
-  /// [LaunchMode.terminal] it starts the agent's own command in a tab. Null
+  /// [LaunchMode.tab] it starts the agent's own command in a tab. Null
   /// when it did not start; [error] says why. The caller opens what was
   /// started.
   Future<StartedLaunch?> start(String folder, {String branch = ''}) async {
@@ -437,7 +442,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
           // reuse this worktree, not make a second.
           _adopt(path, worktree);
       }
-      if (_mode == LaunchMode.terminal) {
+      if (_mode == LaunchMode.tab) {
         final route = agentRouteById(agentId);
         if (route == null) {
           return _fail(NewSessionError('There is no way to run this agent', 'Pick an agent the machine can run.'));
@@ -447,7 +452,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
         if (launched.problem case final problem?) {
           return _fail(NewSessionError('The agent didn’t start', problem));
         }
-        return StartedTerminal(machineId: m.profile.id, paneId: launched.paneId, agentLabel: route.label, cwd: cwd);
+        return StartedTab(machineId: m.profile.id, paneId: launched.paneId, agentLabel: route.label, cwd: cwd);
       }
       final session = await _sessions.start(machine: m, agent: agentId, cwd: cwd);
       unawaited(_settings.remember(machineId: m.profile.id, agent: agentId, folder: path));

@@ -29,7 +29,7 @@ class AgentRoute {
   final List<String> args;
 
   /// The agent's own interface as a terminal starts it (`omp`, `claude`, `agy`),
-  /// for a session started as a terminal instead of over ACP (`LaunchMode.terminal`
+  /// for a session started in a herdr tab instead of over ACP (`LaunchMode.tab`
   /// in the new-session form). Never [npxPackage]: those packages are ACP
   /// adapters, not the agent's own CLI.
   final List<String> tui;

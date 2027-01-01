@@ -541,6 +541,12 @@ class FakeAgentSession extends ChangeNotifier implements AgentSessionView {
   @override
   bool get needsTerminal => terminalNeeded;
 
+  /// Set to make the transcript wait for a log the agent has not written yet.
+  String? transcriptWaiting;
+
+  @override
+  String? get transcriptWait => transcriptWaiting;
+
   /// What the roster shows, and the live output ([liveOutput]); the note the
   /// composer shows ([relayNote]).
   List<SubagentEntry> roster = const [];

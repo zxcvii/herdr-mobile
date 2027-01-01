@@ -65,9 +65,16 @@ bool isReadableLogPath(String path) =>
     !path.codeUnits.any((c) => c < 0x20 || c == 0x7f) &&
     !path.split('/').contains('..');
 
-/// omp tells herdr the path of its log (`kind: path`).
+/// omp tells herdr the path of its log (`kind: path`); herdr-core's host names
+/// the file the process holds open, which exists from the first message.
 class OmpLocator implements SessionLogLocator {
   const OmpLocator();
+
+  /// The chat's own words carry this: it must not start with the agent's
+  /// lower-case name (`docs/DESIGN.md`, "Words").
+  static const notYetWhy = 'Not written yet.';
+
+  static const noPathWhy = 'This agent does not name a session log.';
 
   @override
   bool mayLocate(Pane pane) => FleetAgent.logPathOf(pane) != null;
@@ -78,9 +85,14 @@ class OmpLocator implements SessionLogLocator {
   @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
     final path = FleetAgent.logPathOf(pane);
-    if (path == null || !isReadableLogPath(path)) {
-      return const Unlinked('This agent does not name a session log.');
+    if (path == null) {
+      // herdr-core names the log from the file omp holds open, so a pane it
+      // has not named yet has none *yet*: the chat waits, and the person's
+      // first message is what writes it. herdr and rex never name one by
+      // themselves, so there waiting would be a dead end.
+      return machine.profile.backend == Multiplexer.core ? const NotYet(notYetWhy) : const Unlinked(noPathWhy);
     }
+    if (!isReadableLogPath(path)) return const Unlinked(noPathWhy);
     return Located(path);
   }
 }

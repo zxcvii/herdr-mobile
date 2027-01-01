@@ -169,6 +169,8 @@ class SubagentRunSession extends ChangeNotifier implements AgentSessionView {
   @override
   bool get needsTerminal => false;
   @override
+  String? get transcriptWait => null;
+  @override
   List<SubagentEntry> get subagents => const [];
   @override
   void watchSubagents(bool on) {}

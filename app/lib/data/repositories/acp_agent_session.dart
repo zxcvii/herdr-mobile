@@ -464,6 +464,9 @@ class AcpAgentSession extends ChangeNotifier implements AgentSessionView {
   bool get needsTerminal => false;
 
   @override
+  String? get transcriptWait => null;
+
+  @override
   List<SubagentEntry> get subagents => const [];
 
   // The runs the reducer made, with the transcripts read from omp's logs laid

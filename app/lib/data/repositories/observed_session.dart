@@ -357,6 +357,10 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
   /// yet, oldest first: the person sees them (as [QueuedState.sent] rows) until
   /// the agent reads them. Replaced on every change.
   List<QueuedMessage> _sent = const [];
+
+  /// Messages sent while this chat waited for its log ([_waiting]): no log can
+  /// confirm them yet, so each stays a row of its own until one arrives.
+  final _sentNoLog = <String>{};
   var _nextSent = 1;
   List<QueuedMessage>? _queuedView;
   List<QueuedMessage>? _viewQueue;
@@ -733,6 +737,9 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
 
   @override
   bool get needsTerminal => _needsTerminal;
+
+  @override
+  String? get transcriptWait => _isSub ? null : _waiting;
 
   @override
   bool get evicted => false;
@@ -1257,6 +1264,9 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
             case Located(:final path):
               locateDelay = _locateEvery;
               if (_waiting != null) {
+                // The wait words go now; the message rows typed before the log
+                // existed stay until the transcript carries them
+                // ([_clearSentNoLog]), or they would vanish into an empty chat.
                 _waiting = null;
                 _refresh();
               }
@@ -1476,6 +1486,9 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
     _batching = false;
     final first = !_ready;
     if (first) _toldSinceFirstBatch = false;
+    // The log carries the messages typed before it existed: their rows go now
+    // that the transcript has them, not when the file merely appeared.
+    _clearSentNoLog();
     _ready = true;
     _failure = null;
     // Also after a drop: the first batch of the new channel ends the outage.
@@ -1618,6 +1631,9 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
         return;
       }
       if (found is! Located || found.path == _followedPath) return;
+      // The log it waited for exists now: look again at once, not at the wait's
+      // next turn (which can be 30 s away).
+      if (_waiting != null) _nudgeLocate();
       if (_failure != null) {
         _failure = null;
         _attempt = 0;
@@ -1681,6 +1697,7 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
       _refined,
       background.work,
       background.waiting,
+      _waiting,
     );
     if (_lastShown != null && _recordsEqual(_lastShown!, shown)) return;
     _lastShown = shown;
@@ -1705,6 +1722,7 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
               Map<String, SubagentState>,
               BackgroundWork,
               bool,
+              String?,
             );
     final y =
         b
@@ -1723,6 +1741,7 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
               Map<String, SubagentState>,
               BackgroundWork,
               bool,
+              String?,
             );
     return x.$1 == y.$1 &&
         x.$2 == y.$2 &&
@@ -1737,7 +1756,8 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
         x.$11 == y.$11 &&
         mapEquals(x.$12, y.$12) &&
         identical(x.$13, y.$13) &&
-        x.$14 == y.$14;
+        x.$14 == y.$14 &&
+        x.$15 == y.$15;
   }
 
   /// The request the pane waits on, or none.
@@ -2012,7 +2032,7 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
     if (failure == null && _opensNewLog.hasMatch(trimmed)) {
       _setProblem(null);
       markSeen();
-      unawaited(_followNewLog());
+      unawaited(_lookForLogAgain());
       return true;
     }
     return _afterSend(before, failure, blocks: [TextBlock(trimmed)], steered: steered);
@@ -2021,11 +2041,12 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
   /// Commands that start another conversation, and with it another log file.
   static final _opensNewLog = RegExp(r'^/(clear|new)$', caseSensitive: false);
 
-  /// After `/clear`: the agent opens a new file while the pane's status stays
-  /// idle, so nothing else says the session changed. Looks for it a few
-  /// times (each look is one small read, and costs nothing when the file is
-  /// the same); the chat then shows the new, empty conversation.
-  Future<void> _followNewLog() async {
+  /// After `/clear` (another log, while the pane's status stays idle) and after
+  /// a message into a chat still waiting for its log (the first message is what
+  /// writes one): looks for it a few times, each look one small read that costs
+  /// nothing when the file is the same. The chat then shows the new or first
+  /// conversation.
+  Future<void> _lookForLogAgain() async {
     for (final wait in const [
       Duration(milliseconds: 400),
       Duration(seconds: 1),
@@ -2036,6 +2057,16 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
       if (_disposed || !held) return;
       await _relocate();
     }
+  }
+
+  /// Drops the rows of messages sent before this chat's log existed: the first
+  /// batch of the log carries them, and a row beside them would say it twice.
+  void _clearSentNoLog() {
+    if (_sentNoLog.isEmpty) return;
+    for (final id in _sentNoLog) {
+      _removeSent(id);
+    }
+    _sentNoLog.clear();
   }
 
   /// Text and file paths are one line; a picture's path is pasted first
@@ -2080,11 +2111,18 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
     markSeen();
     // Into a running turn it is read later (after the agent's current tool
     // call): until the log shows it, it is a row of its own, so a message that
-    // left the field is never nowhere. Another one still on its way counts
-    // before this one in the log.
+    // left the field is never nowhere. The same holds while this chat waits for
+    // its log: the first message is what writes one, so its row is the only
+    // sign it went until the transcript arrives. Another message still on its
+    // way counts before this one in the log.
     final ahead = _sent.length;
-    final row = steered ? _addSent(blocks) : null;
+    final waiting = _waiting != null;
+    final row = steered || waiting ? _addSent(blocks) : null;
+    if (row != null && waiting) _sentNoLog.add(row.id);
     unawaited(_confirmSent(before + ahead, row));
+    // The log may be written by this message: look for it soon, not at the
+    // wait's next turn.
+    if (waiting) unawaited(_lookForLogAgain());
     return true;
   }
 
@@ -2100,8 +2138,13 @@ class ObservedAgentSession extends ChangeNotifier implements AgentSessionView, S
     do {
       seen = await _waitFor(() => _userMessages() > before, confirmWithin);
     } while (!seen && _turnRuns && !_disposed);
-    if (row != null) _removeSent(row.id);
-    if (!seen && !_disposed && _logLink == AgentLink.live) {
+    if (row != null) {
+      // Waiting for a log, the row stays until the batch that arrives carries
+      // it ([_clearSentNoLog]): nothing else shows the person their message.
+      // With a log, a row that never turned up in it is a row that did not land.
+      if (seen || _waiting == null) _removeSent(row.id);
+    }
+    if (!seen && _waiting == null && !_disposed && _logLink == AgentLink.live) {
       _setProblem('The message isn’t in the agent’s log yet. Check the terminal.');
     }
   }
