@@ -33,17 +33,23 @@ Future<void> openPlaceSheet(
   required ValueChanged<PlaceEntry> onPick,
   required ValueChanged<String> onNewWorktree,
   required VoidCallback onTypePath,
-}) => showAppSheet<void>(
-  context,
-  builder: (_) => _PlaceSheet(
-    machine: machine,
-    groups: groups,
-    selected: selected,
-    onPick: onPick,
-    onNewWorktree: onNewWorktree,
-    onTypePath: onTypePath,
-  ),
-);
+}) {
+  // Read here, outside the route: a sheet route reports no view padding, so the
+  // last place was drawn under the gesture bar. The opener still sees it.
+  final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+  return showAppSheet<void>(
+    context,
+    builder: (_) => _PlaceSheet(
+      machine: machine,
+      groups: groups,
+      selected: selected,
+      onPick: onPick,
+      onNewWorktree: onNewWorktree,
+      onTypePath: onTypePath,
+      bottomInset: bottomInset,
+    ),
+  );
+}
 
 class _PlaceSheet extends StatefulWidget {
   const _PlaceSheet({
@@ -53,6 +59,7 @@ class _PlaceSheet extends StatefulWidget {
     required this.onPick,
     required this.onNewWorktree,
     required this.onTypePath,
+    required this.bottomInset,
   });
 
   final MachineConnection machine;
@@ -61,6 +68,10 @@ class _PlaceSheet extends StatefulWidget {
   final ValueChanged<PlaceEntry> onPick;
   final ValueChanged<String> onNewWorktree;
   final VoidCallback onTypePath;
+
+  /// The gesture bar's height, read before the route opened: a sheet route
+  /// reports no view padding, so the last place has to clear it by hand.
+  final double bottomInset;
 
   @override
   State<_PlaceSheet> createState() => _PlaceSheetState();
@@ -262,7 +273,10 @@ class _PlaceSheetState extends State<_PlaceSheet> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.only(bottom: Gap.xl),
+              // The sheet reaches the screen's edge, so the last place has to
+              // clear the home indicator: a half-height sheet put it over the
+              // final row's path and count.
+              padding: EdgeInsets.only(bottom: Gap.xl + widget.bottomInset),
               children: [
                 if (groups.isEmpty)
                   Padding(

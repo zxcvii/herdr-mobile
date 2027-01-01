@@ -241,6 +241,21 @@ void main() {
     );
   });
 
+  testWidgets('the last place clears the home indicator', (tester) async {
+    tester.view
+      ..padding = const FakeViewPadding(bottom: 34 * 3)
+      ..viewPadding = const FakeViewPadding(bottom: 34 * 3);
+    addTearDown(tester.view.reset);
+    await openSheet(tester);
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect(
+      list.padding!.resolve(TextDirection.ltr).bottom,
+      greaterThanOrEqualTo(Gap.xl + 34),
+      reason: 'a row drawn under the gesture bar is a row the person cannot read',
+    );
+  });
+
   testWidgets('New worktree asks for the main checkout even after a search', (tester) async {
     final asked = <String>[];
     await openSheet(tester, onNew: (path) => asked.add(path));
