@@ -31,6 +31,13 @@ Map<String, dynamic> _created(String path) => {
   'worktree': _worktree(path, linked: true, branch: 'worktree/quiet-stone'),
 };
 
+/// The folder a start ran in, whichever mode it started in.
+String? _cwd(StartedLaunch? started) => switch (started) {
+  StartedChat(:final session) => session.cwd,
+  StartedTab(:final cwd) => cwd,
+  null => null,
+};
+
 class _Env {
   _Env(this.h, this.vm, this.stub, this.host);
 
@@ -82,7 +89,7 @@ void main() {
     final session = await e.vm.start('/r/app', branch: ' fix/x ');
 
     expect(session, isNotNull);
-    expect(session!.cwd, '/r/worktree-quiet-stone');
+    expect(_cwd(session), '/r/worktree-quiet-stone');
     expect(e.stub.paramsOf('worktree.create'), [
       {'cwd': '/r/app', 'branch': 'fix/x', 'focus': false},
     ]);
@@ -99,7 +106,7 @@ void main() {
     e.vm.chooseCheckout(const ExistingCheckout('/r/wt-a'));
     final session = await e.vm.start('/r/app');
 
-    expect(session!.cwd, '/r/wt-a');
+    expect(_cwd(session), '/r/wt-a');
     expect(e.stub.paramsOf('worktree.create'), isEmpty);
     expect(e.h.agentSettings.folderFor('a'), '/r/app');
   });
@@ -141,7 +148,7 @@ void main() {
 
     final session = await e.vm.start('/r/app');
 
-    expect(session!.cwd, '/r/worktree-slow-hook');
+    expect(_cwd(session), '/r/worktree-slow-hook');
     expect(e.stub.paramsOf('worktree.create'), hasLength(1));
   });
 
@@ -187,7 +194,7 @@ void main() {
     e.host.startFailure = null;
     final session = await e.vm.start('/r/app');
 
-    expect(session!.cwd, '/r/worktree-quiet-stone');
+    expect(_cwd(session), '/r/worktree-quiet-stone');
     expect(e.stub.paramsOf('worktree.create'), hasLength(1));
   });
 
@@ -236,7 +243,7 @@ void main() {
     // Typed, but the pause before the lookup has not passed yet.
     final session = await e.vm.start('/other/place');
 
-    expect(session!.cwd, '/other/place');
+    expect(_cwd(session), '/other/place');
   });
 
   test('a folder that is not absolute forgets the checkouts', () async {

@@ -494,7 +494,13 @@ when it can.
    The row says how many agents already work in the folder.
 2. Under `Agent`, pick `omp`, `Claude Code`, `Codex` or `pi`. An agent that
    isn't installed on the machine is dimmed with the reason.
-3. Tap `Start` (stay where you are; the toast has `Open`) or
+3. Under `How it starts`, keep `Chat (ACP)` — the agent runs behind the
+   helper and the phone owns the conversation — or pick `Herdr tab`: the
+   agent's own command runs in a herdr tab, as if you had opened one at the
+   desk, and the app opens it as its chat. An agent writes its transcript with
+   its first message, so that chat can start empty (`Waiting for the
+   transcript`); what you type there reaches the agent in its pane.
+4. Tap `Start` (stay where you are; the toast has `Open`) or
    `Start and open`.
 
 `Past sessions` lists conversations an agent kept on a machine, to continue
@@ -621,6 +627,11 @@ Switch with `Show chat` in `Pane options` or `Show terminal` in `Session
 options`. The choice is remembered for that agent until the app restarts; the
 default is in Settings > Agents > `Open agents as`. Other terminal agents
 have only the terminal.
+
+For an agent the machine finds by itself — omp and Codex on a herdr-core
+machine, from the file the agent holds open — a pane that has not started a
+session yet keeps `Show chat` in `Pane options`, dimmed, with that reason: the
+chat is coming once the agent begins a turn, not missing.
 
 The chat needs the app to find the agent's log. omp tells herdr where it is.
 For Claude Code and Codex, herdr's hook has to report the session: if the

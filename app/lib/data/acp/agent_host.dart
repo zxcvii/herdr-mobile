@@ -12,6 +12,7 @@ class AgentRoute {
     required this.label,
     required this.binary,
     this.args = const [],
+    this.tui = const [],
     this.npxPackage,
     this.authMethod,
     this.airCapabilities = const [],
@@ -26,6 +27,13 @@ class AgentRoute {
 
   final String binary;
   final List<String> args;
+
+  /// The agent's own interface as a terminal starts it (`omp`, `claude`, `agy`),
+  /// for a session started in a herdr tab instead of over ACP (`LaunchMode.tab`
+  /// in the new-session form). Never [npxPackage]: those packages are ACP
+  /// adapters, not the agent's own CLI.
+  final List<String> tui;
+
   final String? npxPackage;
 
   /// An `authMethods` id the keeper must `authenticate` with before the first
@@ -47,11 +55,13 @@ class AgentRoute {
 
 /// The agents that have an ACP route, in the order the start form lists them.
 const agentRoutes = <AgentRoute>[
-  AgentRoute(id: 'omp', label: 'omp', binary: 'omp', args: ['acp']),
+  AgentRoute(id: 'omp', label: 'omp', binary: 'omp', args: ['acp'], tui: ['omp']),
   AgentRoute(
     id: 'claude',
     label: 'Claude Code',
     binary: 'claude-agent-acp',
+    // Its own CLI is `claude`; `claude-agent-acp` is the adapter only.
+    tui: ['claude'],
     npxPackage: '@agentclientprotocol/claude-agent-acp',
     // Background work without declaring AIR: the raw SDK messages that carry
     // the live background tasks and how each ended.
@@ -68,10 +78,12 @@ const agentRoutes = <AgentRoute>[
     id: 'codex',
     label: 'Codex',
     binary: 'codex-acp',
+    // Its own CLI is `codex`; `codex-acp` is the adapter only.
+    tui: ['codex'],
     npxPackage: '@agentclientprotocol/codex-acp',
     airCapabilities: ['asyncTasks'],
   ),
-  AgentRoute(id: 'pi', label: 'pi', binary: 'pi-acp', npxPackage: 'pi-acp'),
+  AgentRoute(id: 'pi', label: 'pi', binary: 'pi-acp', tui: ['pi'], npxPackage: 'pi-acp'),
   // The routes below launch the vendor's own ACP server. Ids equal herdr's
   // `IntegrationTarget` ids (the keeper reports `pane report-agent --agent
   // <id>`); herdr has none for DeepSeek or fx. None declares
@@ -83,20 +95,41 @@ const agentRoutes = <AgentRoute>[
   // Steering is a `session/prompt` carrying `_meta.fx.steer: true`, not
   // `_session/steering`, so a message sent during a turn is queued here, not
   // injected.
-  AgentRoute(id: 'fx', label: 'fx', binary: 'fx', args: ['acp']),
+  AgentRoute(id: 'fx', label: 'fx', binary: 'fx', args: ['acp'], tui: ['fx']),
   // kimi: `kimi acp`, probed on kimi 0.26 and kimi-cli 1.29 (loadSession,
   // session/list + resume); installs into ~/.kimi-code/bin. Without it the
   // ACP registry's own launch is used: `npx @moonshot-ai/kimi-code acp` (2.5.3
   // probed: adds close, delete, fork).
-  AgentRoute(id: 'kimi', label: 'Kimi', binary: 'kimi', args: ['acp'], npxPackage: '@moonshot-ai/kimi-code'),
+  AgentRoute(
+    id: 'kimi',
+    label: 'Kimi',
+    binary: 'kimi',
+    args: ['acp'],
+    tui: ['kimi'],
+    npxPackage: '@moonshot-ai/kimi-code',
+  ),
   // opencode: `opencode acp` (opencode.ai/docs/acp). Builds before 1.19 crash
   // on any `initialize` (1.1.50 probed: "fn3 is not a function"); 1.19.5
   // probed OK (loadSession, list, resume). Installs into ~/.opencode/bin.
-  AgentRoute(id: 'opencode', label: 'OpenCode', binary: 'opencode', args: ['acp'], npxPackage: 'opencode-ai'),
+  AgentRoute(
+    id: 'opencode',
+    label: 'OpenCode',
+    binary: 'opencode',
+    args: ['acp'],
+    tui: ['opencode'],
+    npxPackage: 'opencode-ai',
+  ),
   // cursor: `cursor-agent acp` (cursor.com/docs/cli/acp), probed: loadSession
   // but no session/list; flow is initialize, authenticate(cursor_login),
   // session/new. Its `cursor/*` requests are translated by the keeper.
-  AgentRoute(id: 'cursor', label: 'Cursor', binary: 'cursor-agent', args: ['acp'], authMethod: 'cursor_login'),
+  AgentRoute(
+    id: 'cursor',
+    label: 'Cursor',
+    binary: 'cursor-agent',
+    args: ['acp'],
+    tui: ['cursor-agent'],
+    authMethod: 'cursor_login',
+  ),
   // copilot: `copilot --acp --stdio` (GitHub Copilot CLI ACP server, public
   // preview, docs.github.com). Probed through npx (1.0.109, ~10 s cold):
   // loadSession, sessionCapabilities {close, list} (no resume), auth method
@@ -107,6 +140,7 @@ const agentRoutes = <AgentRoute>[
     label: 'Copilot',
     binary: 'copilot',
     args: ['--acp', '--stdio'],
+    tui: ['copilot'],
     npxPackage: '@github/copilot',
   ),
   // antigravity: `agy acp` (antigravity.google/docs/cli/acp), 1.5.5 probed:
@@ -114,13 +148,13 @@ const agentRoutes = <AgentRoute>[
   // additionalDirectories}, auth methods oauth-personal, oauth-business,
   // gemini-api-key, agent-platform. Logged out, `session/new` answers -32000
   // "Authentication required" (an older build exited before `initialize`).
-  AgentRoute(id: 'antigravity_cli', label: 'Antigravity', binary: 'agy', args: ['acp']),
+  AgentRoute(id: 'antigravity_cli', label: 'Antigravity', binary: 'agy', args: ['acp'], tui: ['agy']),
   // hermes: `hermes acp` (NousResearch/hermes-agent acp_adapter/server.py:
   // loadSession, list, resume; terminal auth method `hermes-setup`).
   // A real turn with a subagent was recorded on an editable install (Python 3.14,
   // `uv sync --extra acp`; the launcher on the test machine has a broken venv),
   // with an OpenAI-compatible endpoint (`model.provider: custom` in config.yaml).
-  AgentRoute(id: 'hermes', label: 'Hermes', binary: 'hermes', args: ['acp']),
+  AgentRoute(id: 'hermes', label: 'Hermes', binary: 'hermes', args: ['acp'], tui: ['hermes']),
   // deepseek: `dsh --profile acp` (deepseek-ai/deepseek-harness, npm
   // @deepseek-ai/dsh, bin `dsh`). Automation profile: no session/load (the
   // keeper answers that itself), one-shot allow/reject permissions.
@@ -134,6 +168,7 @@ const agentRoutes = <AgentRoute>[
     label: 'DeepSeek',
     binary: 'dsh',
     args: ['--profile', 'acp'],
+    tui: ['dsh'],
     npxPackage: '@deepseek-ai/dsh@next',
   ),
 ];

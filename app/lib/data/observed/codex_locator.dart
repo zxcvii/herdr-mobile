@@ -1,4 +1,5 @@
 import '../models/herdr_models.dart';
+import '../models/machine_profile.dart' show Multiplexer;
 import '../models/remote_file.dart';
 import '../repositories/fleet_agent.dart';
 import '../repositories/machine_connection.dart';
@@ -24,7 +25,7 @@ class CodexLocator implements SessionLogLocator {
 
   static const compressedWhy = 'Codex compressed this session after a week idle. Resume it in Codex to read it here.';
 
-  static const notYetWhy = 'Codex has not written this session yet.';
+  static const notYetWhy = 'Not written yet.';
 
   static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
@@ -39,7 +40,14 @@ class CodexLocator implements SessionLogLocator {
   bool mayLocate(Pane pane) => pane.session != null && FleetAgent.kindOf(pane) == 'codex';
 
   @override
+  bool mayLocateLater(Pane pane) => FleetAgent.kindOf(pane) == 'codex';
+
+  @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
+    // Not written, not unfindable: herdr-core's host names the rollout file
+    // Codex holds open, so the chat waits for the first message instead of
+    // sending the person to the terminal.
+    if (pane.session == null && machine.profile.backend == Multiplexer.core) return const NotYet(notYetWhy);
     final found = await locateWith(machine.files, pane, machineId: machine.profile.id);
     // herdr-core's host reports the rollout file Codex holds open; a pane it could
     // not report one for cannot be linked by any other means.

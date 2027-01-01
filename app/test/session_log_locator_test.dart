@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/herdr_models.dart';
+import 'package:herdr_mobile/data/models/machine_profile.dart';
+import 'package:herdr_mobile/data/repositories/machine_connection.dart';
 import 'package:herdr_mobile/data/observed/claude_locator.dart';
 import 'package:herdr_mobile/data/observed/codex_locator.dart';
 import 'package:herdr_mobile/data/observed/session_log_locator.dart';
@@ -268,5 +270,41 @@ void main() {
       expect(await locator.locateWith(_files(fs), pane, machineId: 'm'), isA<Located>());
       expect(fs.calls, isEmpty);
     });
+
+    test('a Codex pane with no session waits on herdr-core, and needs herdr elsewhere', () async {
+      final locator = CodexLocator();
+      final pane = _pane(agent: 'codex');
+      final here = await locator.locate(_machine(Multiplexer.core), pane);
+      expect(here, isA<NotYet>(), reason: 'the host names the rollout file once Codex writes it');
+      final elsewhere = await locator.locate(_machine(Multiplexer.herdr), pane);
+      expect(elsewhere, isA<Unlinked>(), reason: 'only herdr’s hook names a Codex thread there');
+    });
+  });
+
+  group('omp', () {
+    const locator = OmpLocator();
+
+    test('a pane omp has not written a log in waits on herdr-core, and cannot be read elsewhere', () async {
+      final pane = _pane(agent: 'omp');
+      expect(
+        await locator.locate(_machine(Multiplexer.core), pane),
+        isA<NotYet>(),
+        reason: 'the chat opens empty and the first message writes the log',
+      );
+      expect(await locator.locate(_machine(Multiplexer.herdr), pane), isA<Unlinked>());
+    });
+
+    test('a log herdr names is the chat', () async {
+      const path = '/home/dev/.omp/agent/sessions/-work-app/2027-01-01T06-58-57-016Z_ab.jsonl';
+      final pane = _pane(agent: 'omp', session: _ref('omp', 'path', path));
+      expect((await locator.locate(_machine(Multiplexer.core), pane) as Located).path, path);
+    });
   });
 }
+
+/// A machine that only answers which backend it runs (the locators read that).
+MachineConnection _machine(Multiplexer backend) => MachineConnection(
+  profile: MachineProfile(id: 'm', label: 'box', host: 'h', username: 'u', backend: backend),
+  api: HerdrApi(FakeTransport()),
+  backoff: (_) => const Duration(hours: 1),
+);

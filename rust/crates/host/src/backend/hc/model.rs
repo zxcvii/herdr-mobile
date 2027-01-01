@@ -55,9 +55,15 @@ pub struct Model {
     /// The layout document's value (`{"spaces": [...]}`), or null.
     pub layout: Value,
     /// How this machine lists a process's open files, when it can: an agent's
-    /// session log is found in the files its process holds open (`session.rs`).
-    /// None looks nowhere.
+    /// session log is found in the files its process holds open, and in the map
+    /// omp keeps of its own terminals (`session.rs`). None looks nowhere.
     pub finder: Option<session::Finder>,
+    /// The home directory the agents write their own maps under (`session.rs`).
+    pub home: std::path::PathBuf,
+    /// The terminal device each terminal's foreground holds (`ttys019`), learned
+    /// whenever the open-file listing answers: a pane keeps one for its life, so
+    /// a later look can read the agent's own map without `lsof` (`session.rs`).
+    pub ttys: HashMap<(u64, String), String>,
 }
 
 /// Takes the named fields of an event's `data` into the record. Only those: an
@@ -102,10 +108,54 @@ impl Model {
     pub fn upsert(&mut self, record: &Value) {
         if let Some(a) = record["address"].as_str().filter(|a| is_local(a)) {
             let mut record = record.clone();
-            if let Some(finder) = &mut self.finder {
-                session::link(&mut record, finder);
+            let key = address_key(a);
+            let Model {
+                finder, home, ttys, ..
+            } = self;
+            if let Some(finder) = finder {
+                let found = session::link(&mut record, finder, home);
+                match found {
+                    Some(tty) => ttys.insert(key.clone(), tty),
+                    None => ttys.remove(&key),
+                };
             }
-            self.terminals.insert(address_key(a), record);
+            self.terminals.insert(key, record);
+        }
+    }
+
+    /// Looks at every terminal that runs an agent again.
+    ///
+    /// The first look can miss (an agent writes its session after it starts, and
+    /// on macOS the open-file listing is throttled per terminal), and a rested
+    /// agent sends no event to hang a retry on. A session is not final either:
+    /// `/clear` and a restarted agent point at another log while the pane rests.
+    ///
+    /// Cheap where it matters: the tty a pane's foreground holds never changes,
+    /// so once [`link`] has learned it, the look is the agent's own map (a stat
+    /// and a read). Only a terminal whose tty is unknown costs an `lsof`.
+    pub fn relink_agents(&mut self) {
+        let Model {
+            finder: Some(finder),
+            home,
+            terminals,
+            ttys,
+            ..
+        } = self
+        else {
+            return;
+        };
+        for (key, record) in terminals.iter_mut() {
+            if !session::is_agent(&record["foreground"]) {
+                continue;
+            }
+            match ttys.get(&key) {
+                Some(tty) => session::link_map(record, home, tty),
+                None => {
+                    if let Some(tty) = session::link(record, finder, home) {
+                        ttys.insert(key.clone(), tty);
+                    }
+                }
+            }
         }
     }
 
@@ -176,24 +226,34 @@ impl Model {
         }
         let key = address_key(address);
         if kind == "removed" {
+            self.ttys.remove(&key);
             return if self.terminals.remove(&key).is_some() {
                 Applied::Changed
             } else {
                 Applied::Nothing
             };
         }
-        let finder = self.finder.as_mut();
-        let Some(record) = self.terminals.get_mut(&key) else {
+        let Model {
+            finder,
+            home,
+            ttys,
+            terminals,
+            ..
+        } = self;
+        let finder = finder.as_mut();
+        let Some(record) = terminals.get_mut(&key) else {
             return Applied::Nothing;
         };
         match kind {
             "lost" => {
+                ttys.remove(&key);
                 take(record, data, ENDING);
                 set(record, "pid", Value::Null);
                 set(record, "foreground", Value::Null);
                 unset(record, "agent_session");
             }
             "finished" => {
+                ttys.remove(&key);
                 take(record, data, ENDING);
                 set(record, "state", json!("finished"));
                 set(record, "foreground", Value::Null);
@@ -233,7 +293,10 @@ impl Model {
         // An agent opens another file when its session changes: look again
         // whenever the terminal's program, status or turn moves.
         if let (Some(finder), "foreground" | "status" | "turn" | "labels") = (finder, kind) {
-            session::link(record, finder);
+            match session::link(record, finder, home) {
+                Some(tty) => ttys.insert(key, tty),
+                None => ttys.remove(&key),
+            };
         }
         Applied::Changed
     }
@@ -925,6 +988,91 @@ mod tests {
         // The stray workspace is last.
         assert_eq!(v.workspaces[1].0, OTHER_SPACE);
         assert_eq!(v.workspaces[1].1["label"], "Other terminals");
+    }
+
+    /// The first look can miss (an agent writes its session after it starts, and
+    /// the open-file listing is throttled), and a resting agent sends no event:
+    /// `relink_agents` is the second chance that unsticks the chat.
+    #[test]
+    fn a_terminal_that_runs_an_agent_without_a_session_is_looked_at_again() {
+        let home = tempfile::tempdir().expect("tempdir");
+        // The tty omp holds open (the symlink need not resolve: only its name is read).
+        let procfs = tempfile::tempdir().expect("tempdir");
+        let fd = procfs.path().join("42/fd");
+        std::fs::create_dir_all(&fd).expect("fd dir");
+        std::os::unix::fs::symlink("/dev/ttys023", fd.join("9")).expect("symlink");
+        let mut m = Model {
+            finder: Some(session::Finder::Procfs(procfs.path().to_path_buf())),
+            home: home.path().to_path_buf(),
+            ..Model::default()
+        };
+        m.upsert(&term(
+            "t1",
+            &json!({"foreground": {"pid": 42, "name": "omp"}}),
+        ));
+        assert_eq!(render(&m).panes[0].json["agent_session"], Value::Null);
+
+        // omp writes its map and its log while the pane rests: no event follows.
+        let log = home
+            .path()
+            .join(".omp/agent/sessions/-tmp/2027-01-01T09-00-57-667Z_01a2.jsonl");
+        std::fs::create_dir_all(log.parent().expect("parent")).expect("sessions dir");
+        std::fs::write(&log, "{}\n").expect("log");
+        let map = home.path().join(".omp/agent/terminal-sessions/ttys023");
+        std::fs::create_dir_all(map.parent().expect("parent")).expect("map dir");
+        std::fs::write(&map, format!("/tmp\n{}\ncwdstat 1 2\n", log.display())).expect("map");
+
+        m.relink_agents();
+        assert_eq!(
+            render(&m).panes[0].json["agent_session"]["value"],
+            log.to_str().expect("utf8"),
+            "the second look names the chat the first one missed"
+        );
+    }
+
+    /// A rested agent sends no event when its session moves under it (`/clear`
+    /// writes a new map, a restarted agent writes a new one): the beat must
+    /// follow it, and a terminal that already has a session must not be exempt.
+    #[test]
+    fn a_rested_terminal_whose_agent_switches_session_is_followed_too() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let sessions = home.path().join(".omp/agent/sessions/-tmp");
+        std::fs::create_dir_all(&sessions).expect("sessions dir");
+        let old = sessions.join("2027-01-01T09-00-00-000Z_aaaa.jsonl");
+        let new = sessions.join("2027-01-01T09-30-00-000Z_bbbb.jsonl");
+        std::fs::write(&old, "{}\n").expect("a log");
+        std::fs::write(&new, "{}\n").expect("a log");
+        let map = home.path().join(".omp/agent/terminal-sessions/ttys023");
+        std::fs::create_dir_all(map.parent().expect("parent")).expect("map dir");
+        std::fs::write(&map, format!("/tmp\n{}\ncwdstat 1 2\n", old.display())).expect("map");
+
+        let procfs = tempfile::tempdir().expect("tempdir");
+        let fd = procfs.path().join("42/fd");
+        std::fs::create_dir_all(&fd).expect("fd dir");
+        std::os::unix::fs::symlink("/dev/ttys023", fd.join("9")).expect("symlink");
+        let mut m = Model {
+            finder: Some(session::Finder::Procfs(procfs.path().to_path_buf())),
+            home: home.path().to_path_buf(),
+            ..Model::default()
+        };
+        let session = |m: &Model| render(m).panes[0].json["agent_session"]["value"].clone();
+        m.upsert(&term(
+            "t1",
+            &json!({"foreground": {"pid": 42, "name": "omp"}}),
+        ));
+        assert_eq!(session(&m), json!(old.to_str().expect("utf8")));
+        assert!(
+            m.ttys.contains_key(&(1, String::new())),
+            "the tty is learned"
+        );
+
+        std::fs::write(&map, format!("/tmp\n{}\ncwdstat 1 2\n", new.display())).expect("map");
+        m.relink_agents();
+        assert_eq!(
+            session(&m),
+            json!(new.to_str().expect("utf8")),
+            "the beat follows the session omp moved to"
+        );
     }
 
     #[test]

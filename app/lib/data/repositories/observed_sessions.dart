@@ -4,6 +4,7 @@ import 'dart:ui' show AppLifecycleState;
 import 'package:flutter/foundation.dart';
 
 import '../models/herdr_models.dart' show Pane;
+import '../models/machine_profile.dart' show Multiplexer;
 import '../observed/observed_kind.dart';
 import 'agent_session.dart' show Preconnect;
 import 'fleet_repository.dart';
@@ -71,8 +72,21 @@ class ObservedSessions extends ChangeNotifier {
   final _unlinked = <String, ({DateTime at, String? session})>{};
 
   /// Whether pane [paneId] of [machine] runs an agent this app can follow
-  /// through its log.
+  /// through its log: now, or once it writes one (then its chat opens empty and
+  /// waits).
   bool supports(MachineConnection machine, String paneId) => _kindOf(machine, paneId) != null;
+
+  /// Whether pane [paneId]'s agent may get a session later with nothing for the
+  /// person to set up (it looks for itself): its menu then keeps `Show chat`
+  /// dimmed, with that reason, instead of leaving the person wondering why the
+  /// menu has no way to the chat.
+  bool couldReport(MachineConnection machine, String paneId) {
+    final pane = machine.paneById(paneId);
+    if (pane == null) return false;
+    final label = FleetAgent.kindOf(pane);
+    final kind = label == null ? null : _kinds[label];
+    return kind != null && kind.locator.mayLocateLater(pane);
+  }
 
   /// The herdr integration target of the agent in pane [paneId] when herdr
   /// reports no session for it (an agent that does not need one, like omp,
@@ -115,7 +129,14 @@ class ObservedSessions extends ChangeNotifier {
     if (pane == null) return null;
     final label = FleetAgent.kindOf(pane);
     final kind = label == null ? null : _kinds[label];
-    if (kind == null || !kind.locator.mayLocate(pane)) return null;
+    if (kind == null) return null;
+    // No log yet is not no chat: on herdr-core the host names the file the
+    // agent holds open, so a pane whose agent has not written one opens the
+    // chat empty, waiting (`NotYet`), and the first message writes it. Elsewhere
+    // the log needs herdr's report or a hook, and only the menu's dimmed row
+    // says so ([couldReport]).
+    final waits = machine.profile.backend == Multiplexer.core && kind.locator.mayLocateLater(pane);
+    if (!kind.locator.mayLocate(pane) && !waits) return null;
     final bad = _unlinked['${machine.profile.id}/$paneId'];
     if (bad != null) {
       if (bad.session == _sessionSig(pane) && DateTime.now().difference(bad.at) < unlinkedFor) return null;

@@ -10,6 +10,7 @@ import '../../../data/acp/turns/turns.dart';
 import '../../../data/repositories/agent_session.dart';
 import '../../../data/repositories/app_settings.dart';
 import '../../../data/repositories/last_seen.dart' show SinceLeft;
+import '../../../data/words/agent_names.dart' show agentName;
 
 import 'package:herdr_mobile/ui/core/kit.dart';
 
@@ -750,13 +751,21 @@ class _TranscriptViewState extends State<TranscriptView> with TickerProviderStat
     notifyRegionBuilt('transcript');
     if (_rows.isEmpty) {
       if (_earlier == EarlierHistory.none) {
+        // A chat whose agent has not written its log yet is empty, not stuck:
+        // the agent in the pane is running, and what the person types reaches
+        // it. Say that, instead of an empty chat nobody can explain.
+        final wait = widget.session.transcriptWait;
+        final who = agentName(widget.session.agent);
         // Scrolls when the keyboard leaves it little room.
-        return const Center(
+        return Center(
           child: SingleChildScrollView(
             child: EmptyState(
               icon: HerdrIcons.message,
-              title: 'Nothing said yet',
-              message: 'Tell the agent what to do.',
+              title: wait == null ? 'Nothing said yet' : 'Waiting for the transcript',
+              message: wait == null
+                  ? 'Tell the agent what to do.'
+                  : '$wait What you type here goes to $who in its pane, and your first message is what '
+                        'writes the transcript. It shows here once it appears.',
             ),
           ),
         );

@@ -6,6 +6,24 @@ release.
 
 ## [Unreleased]
 
+- `How it starts` in `New agent session` no longer offers `Terminal`: its
+  second choice, `Herdr tab`, runs the agent's own command in a herdr tab (no
+  keeper, no ACP) and opens it as **its chat**, empty at first because an agent
+  writes its transcript with the first message. The chat says
+  `Waiting for the transcript` and that what you type reaches the agent in its
+  pane; on a herdr-core machine the transcript appears by itself once the agent
+  has written one, instead of the pane opening as a terminal you had to leave.
+  That chat no longer waits for ever: the helper looks again every 5 s — for
+  every pane with an agent in it, not only one it has no session for — so the
+  transcript fills in seconds even when the first look missed, omp wrote its
+  session under a folder name the helper had not guessed, or the agent moved to
+  another session while it rested (`/clear`, a restart). A map left by the run
+  before a restart is ignored, so the chat never opens on the previous
+  conversation. A message typed in
+  that empty chat stays in view until the transcript replaces it, and the
+  transcript no longer disappears between turns. The terminal is one tap in
+  the pane's menu, and where the log cannot be followed at all (herdr without
+  its hook, rex) the terminal still opens.
 - `Save to phone…` in `File options` keeps a file from a machine in a folder
   you pick in Android's own dialog, Downloads first, and the toast names the
   folder. The copy to the phone is made first, so closing the dialog costs

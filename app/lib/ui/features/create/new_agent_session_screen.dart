@@ -34,9 +34,10 @@ Future<void> openNewAgentSession(BuildContext context, {MachineConnection? machi
       ),
     );
 
-/// Starts an agent session (the phone is an ACP client; the agent runs on the
-/// machine behind a keeper). Start goes back to where the form was opened and
-/// says what started; Start and open goes to its chat.
+/// Starts an agent session: the phone is an ACP client and the agent runs on
+/// the machine behind a keeper, or the agent's own command runs in a herdr tab
+/// (`How it starts`). Start goes back to where the form was opened and says
+/// what started; Start and open goes to it.
 class NewAgentSessionScreen extends StatelessWidget {
   const NewAgentSessionScreen({super.key, this.machineId, this.prefill});
 
@@ -180,19 +181,43 @@ class _FormState extends State<_Form> {
     final nav = Navigator.of(context);
     final toaster = Toaster.of(context);
     setState(() => _opening = open);
-    final session = await _vm.start(_folder.text, branch: _branch.text);
-    if (session == null) return;
-    if (open) {
-      if (!mounted) return;
-      unawaited(openAgent(nav.context, SessionAgent(session.key), replace: true));
-    } else {
-      if (mounted) nav.pop();
-      showStartedToast(
-        toaster,
-        message:
-            '${session.agentLabel} started in ${placeName(session.machine.places, session.cwd)} · ${session.machine.profile.label}',
-        onOpen: () => unawaited(openAgent(nav.context, SessionAgent(session.key))),
-      );
+    final started = await _vm.start(_folder.text, branch: _branch.text);
+    final m = _vm.machine;
+    switch (started) {
+      case null:
+        return;
+      case StartedChat(:final session):
+        if (open) {
+          if (!mounted) return;
+          unawaited(openAgent(nav.context, SessionAgent(session.key), replace: true));
+        } else {
+          if (mounted) nav.pop();
+          showStartedToast(
+            toaster,
+            message:
+                '${session.agentLabel} started in ${placeName(session.machine.places, session.cwd)} · ${session.machine.profile.label}',
+            onOpen: () => unawaited(openAgent(nav.context, SessionAgent(session.key))),
+          );
+        }
+      case StartedTab(:final machineId, :final paneId, :final agentLabel, :final cwd):
+        // The pane is the session, and this mode's promise is the chat, so it
+        // opens as one whatever "Open agents as" says (that setting is for
+        // agents already running). A pane whose agent has not written its log
+        // yet opens an empty chat that waits for it; where the log cannot be
+        // followed at all, its terminal opens instead (never a dead end).
+        final agent = PaneAgent(machineId, paneId);
+        final where = m == null ? cwd : placeName(m.places, cwd);
+        if (open) {
+          if (!mounted) return;
+          unawaited(openAgent(nav.context, agent, view: AgentView.chat, replace: true));
+        } else {
+          if (mounted) nav.pop();
+          showStartedToast(
+            toaster,
+            message: '$agentLabel started in $where · ${m?.profile.label ?? machineId}',
+            onOpen: () => unawaited(openAgent(nav.context, agent, view: AgentView.chat)),
+          );
+        }
     }
   }
 
@@ -340,6 +365,11 @@ class _FormState extends State<_Form> {
                           endsWithField: false,
                           children: [_AgentChips(vm: vm)],
                         ),
+                        FormSection(
+                          label: 'How it starts',
+                          endsWithField: false,
+                          children: [_ModeField(vm: vm)],
+                        ),
                         ListRow(
                           title: 'Past sessions',
                           subtitle: 'Continue a conversation an agent kept',
@@ -361,6 +391,42 @@ class _FormState extends State<_Form> {
           _StartBar(vm: vm, opening: _opening, onStart: vm.canStart ? _start : null),
         ],
       ),
+    );
+  }
+}
+
+/// How it starts: the ACP chat (the default), or the agent's own command in a
+/// herdr tab, which opens as that pane's chat. The line under it names only
+/// what the tab start lacks — never that its chat is missing, because the pane
+/// keeps both of its views.
+class _ModeField extends StatelessWidget {
+  const _ModeField({required this.vm});
+
+  final NewAgentSessionViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Segmented<LaunchMode>(
+          options: const [SegmentOption(LaunchMode.chat, 'Chat (ACP)'), SegmentOption(LaunchMode.tab, 'Herdr tab')],
+          value: vm.mode,
+          onChanged: vm.selectMode,
+        ),
+        if (vm.mode == LaunchMode.tab)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.sm),
+            child: Text(
+              'Runs ${agentName(vm.agent)} itself in a herdr tab, as if you had opened it, and opens as its '
+              'chat wherever the app can follow that pane’s session — empty until the first message writes '
+              'the transcript. Otherwise it opens as its terminal. No session list, no keeper resume, no '
+              'history of its own.',
+              style: Type.caption.copyWith(color: ds.textSecondary),
+            ),
+          ),
+      ],
     );
   }
 }

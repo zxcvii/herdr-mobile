@@ -52,6 +52,12 @@ impl Default for Tuning {
     }
 }
 
+/// How often a terminal that runs an agent is looked at again.
+/// Longer than the open-file listing's own throttle, and short enough that a
+/// chat waiting for its first transcript is not seen to hang. Costs a map read
+/// per agent once the terminal's tty is known (`Model::relink_agents`).
+const RELINK_EVERY: Duration = Duration::from_secs(5);
+
 pub(super) struct Core {
     pub(super) model: Model,
     pub(super) feed: Feed,
@@ -115,6 +121,11 @@ impl Live {
             .unwrap_or_default();
         let mut model = Model::default();
         model.finder = Finder::for_this_machine();
+        // omp writes where its own terminals keep their session; the host reads
+        // it as the same user the agent runs as.
+        model.home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
         model.set_terminals(&terminals_of(&snapshot));
         // After subscribing: a snapshot holds terminals only, and a change made
         // from here on arrives as an event.
@@ -140,6 +151,22 @@ impl Live {
             .map_err(|e| {
                 BackendError::Failed(format!("cannot start the herdr-core reader: {e}"))
             })?;
+        // A rested agent sends nothing to hang a second look on, and a chat
+        // waiting for its log must not wait for ever: look again on a beat of
+        // our own. Cheap when every agent has a session (no lsof, no read).
+        let weak = Arc::downgrade(&live);
+        std::thread::Builder::new()
+            .name("hc-relink".into())
+            .spawn(move || {
+                while let Some(live) = weak.upgrade() {
+                    std::thread::sleep(RELINK_EVERY);
+                    live.refresh();
+                    if live.is_dead() {
+                        return;
+                    }
+                }
+            })
+            .map_err(|e| BackendError::Failed(format!("cannot start the hc relink: {e}")))?;
         Ok(live)
     }
 
@@ -159,8 +186,12 @@ impl Live {
     // ---- publishing ----
 
     /// The model rendered again, and herdr's events for what changed sent on.
+    /// Every terminal that runs an agent is looked at again first: a look can
+    /// miss, and a resting agent sends no event to retry it (nor when its
+    /// session moves under it, as `/clear` does).
     pub fn refresh(&self) {
         let mut core = lock(&self.core);
+        core.model.relink_agents();
         let view = render(&core.model);
         let events = core.feed.update(view);
         // Sent while the core is held: two refreshes never reorder their events.

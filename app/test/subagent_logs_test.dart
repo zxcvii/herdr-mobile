@@ -141,6 +141,9 @@ void main() {
       expect(childSource.calls.single.path, '$_dir/agent-$_agent.jsonl');
       expect(child.state.toolCalls.single.title, 'List contents of hm-capture-claude temp directory');
       expect(child.agentLabel, startsWith('Subagent of'));
+      // A subagent has no pane of its own to type into: the pane words ("what
+      // you type goes to omp in its pane") would be wrong here.
+      expect(child.transcriptWait, isNull);
     });
   });
 

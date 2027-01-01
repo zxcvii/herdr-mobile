@@ -506,7 +506,9 @@ These go over the mux as JSON, never as a shell command line:
   batch: herdr refuses it when the agent waits for an answer or is not at its
   prompt, checked as it types (`HerdrApi.prompt`).
 - `workspace.create`, `tab.create`, `pane.split`, the `*.rename` methods and
-  the `*.close` methods, for actions you start.
+  the `*.close` methods, for actions you start — including a session started as
+  a terminal, which is `workspace.create` / `tab.create` + `pane.send_input`
+  (`docs/AGENT_SESSIONS.md`, "Starting a session as a terminal").
 - `events.subscribe`, for the event stream.
 
 ### Files

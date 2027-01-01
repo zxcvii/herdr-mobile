@@ -372,7 +372,9 @@ void main() {
       await tester.enterText(find.byType(TextFormField), '/work/x');
       await tester.pump();
 
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      // The form is taller than a phone screen: the row has to be scrolled to
+      // before it is tapped, or the tap lands on what covers it.
+      await tester.ensureVisible(find.text('Past sessions'));
       await tester.pump();
       await tester.tap(find.text('Past sessions'));
       await settleHistory(tester, 8);
@@ -388,7 +390,7 @@ void main() {
       expect(find.byTooltip('Past sessions'), findsNothing, reason: 'not a header button of its own');
       await tester.tap(find.byTooltip('New agent session'));
       await settleHistory(tester, 8);
-      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.ensureVisible(find.text('Past sessions'));
       await tester.pump();
       await tester.tap(find.text('Past sessions'));
       await settleHistory(tester, 8);

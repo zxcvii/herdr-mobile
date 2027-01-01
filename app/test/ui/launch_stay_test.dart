@@ -276,6 +276,10 @@ void main() {
       await e.openFormFromBoard(tester);
 
       await _type(tester, 'Folder', '/home/dev/api');
+      // The form is long enough that a chip can sit under the pinned title
+      // after the folder field takes focus: bring it back into view first.
+      await tester.ensureVisible(_chip('Claude Code'));
+      await tester.pump();
       await tester.tap(_chip('Claude Code'));
       await tester.pump();
       await _tap(tester, _button('Start'));

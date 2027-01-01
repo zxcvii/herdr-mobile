@@ -330,11 +330,15 @@ class ObservedRig {
     String status = 'idle',
     String? log = ompLog,
     String agent = 'omp',
+
+    /// herdr-core, where the host names an agent's log from the file it holds
+    /// open (else herdr, where only herdr itself names one).
+    Multiplexer backend = Multiplexer.herdr,
     Map<String, bool Function(String screen)> screenWaits = const {},
   }) async {
     final transport = ScreenTransport(ompSnapshot(status: status, log: log, agent: agent));
     final machine = MachineConnection(
-      profile: omp,
+      profile: omp.copyWith(backend: backend),
       api: HerdrApi(transport),
       backoff: (_) => const Duration(milliseconds: 10),
       pollInterval: const Duration(hours: 1),
