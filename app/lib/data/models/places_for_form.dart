@@ -4,6 +4,7 @@ import '../words/plural.dart';
 import '../words/place_name.dart' show shortPath;
 import 'herdr_models.dart';
 import 'places.dart';
+import 'repo_facts.dart';
 
 /// What kind of place a row is: a checkout a repo owns, or a folder on its own.
 enum PlaceKind {
@@ -108,11 +109,19 @@ String placeTitle({
   required String repoName,
   required String checkoutName,
   required bool isLinked,
+  String? machineUser,
+  bool inRepoGroup = true,
 }) {
   final given = label.trim();
   // A workspace's own label (herdr names it after the folder, so a name that
-  // differs is one the person typed) wins, as on the machine screen.
-  if (given.isNotEmpty && given != checkoutName && given != repoName) return given;
+  // differs is one the person typed) wins, as on the machine screen. Not one
+  // herdr-core filled in itself: it names a space after the machine's user
+  // (`switch`), and four spaces called `switch` name nothing.
+  final typed = given.isNotEmpty && given != checkoutName && given != repoName && given != (machineUser ?? '');
+  if (typed) return given;
+  // A repo's own checkout is `Main checkout` only where a linked worktree sits
+  // beside it to be told apart from; alone, its folder is what names it.
+  if (!inRepoGroup) return checkoutName;
   return isLinked ? checkoutName : 'Main checkout';
 }
 
@@ -131,10 +140,16 @@ String placeTitle({
 List<PlaceGroup> placesForForm(
   Snapshot snapshot, {
   String? Function(String path)? branchOf,
+  Map<String, RepoFacts> repoFacts = const {},
+  String? machineUser,
   int maxFolders = maxRecentFolders,
 }) {
-  final index = PlaceIndex.of(snapshot);
+  final index = PlaceIndex.of(snapshot, repoFacts: repoFacts);
   final recent = recentFolders(snapshot, max: maxFolders);
+  // Rank by every folder a pane worked in, not only the ones the cap keeps:
+  // otherwise the repo whose agent is working (and is thus asked about most)
+  // sinks below folders nobody touched, because its place fell outside the cap.
+  final allRecent = recentFolders(snapshot, max: 1 << 20);
   final workspaces = {for (final w in snapshot.workspaces) w.id: w};
 
   final plainPaths = [
@@ -159,29 +174,34 @@ List<PlaceGroup> placesForForm(
     // The same containment rule as everywhere else here: a pane working in
     // `<checkout>/app/lib` is a pane in that checkout, so that repo is the
     // newest one, not the last.
-    final i = recent.indexWhere((cwd) => cwd == path || cwd.startsWith('$path/'));
+    final i = allRecent.indexWhere((cwd) => cwd == path || cwd.startsWith('$path/'));
     if (i >= 0) return i;
     final w = workspaceId == null ? null : workspaces[workspaceId];
     // No pane sits there: fall back to herdr's own order, after everywhere a
     // pane actually was.
     final at = w == null ? -1 : snapshot.workspaces.indexOf(w);
-    return recent.length + (at < 0 ? snapshot.workspaces.length : at);
+    return allRecent.length + (at < 0 ? snapshot.workspaces.length : at);
   }
 
   final repoGroups = <PlaceGroup>[];
   for (final g in index.repos) {
+    // Both where the repo and checkout came from (herdr's provenance, or the
+    // machine's own `.git` files when it reports none): the index already
+    // resolved which workspace is which checkout, so it is asked rather than
+    // read off `w.worktree`, which is null on herdr-core.
     final rows = <PlaceEntry>[
       for (final w in g.checkouts)
-        if (w.worktree case final wt?)
+        if (index.ofWorkspace(w.id) case final place?)
           () {
-            final path = trimTrailingSlash(wt.checkoutPath);
+            final path = place.checkoutPath;
             final r = rollups[path];
             return PlaceEntry(
               title: placeTitle(
                 label: w.label,
                 repoName: g.repoName,
                 checkoutName: folderNameOf(path),
-                isLinked: wt.isLinked,
+                isLinked: place.isLinked,
+                machineUser: machineUser,
               ),
               path: path,
               kind: PlaceKind.checkout,
@@ -190,7 +210,7 @@ List<PlaceGroup> placesForForm(
               rank: rankOf(path, workspaceId: w.id),
               repoKey: g.repoKey,
               workspaceId: w.id,
-              isLinked: wt.isLinked,
+              isLinked: place.isLinked,
               // Two checkouts of one repo share a folder name often enough
               // that the branch is the only thing that tells them apart.
               branch: g.checkouts.length > 1 ? branchOf?.call(path) : null,
@@ -213,7 +233,7 @@ List<PlaceGroup> placesForForm(
 
   final singleRows = <PlaceEntry>[
     for (final place in index.anchors)
-      if (index.groupOf(place.workspaceId) == null) _entryOf(place, workspaces, rollups, rankOf),
+      if (index.groupOf(place.workspaceId) == null) _entryOf(machineUser, place, workspaces, rollups, rankOf),
   ];
 
   final folderRows = <PlaceEntry>[
@@ -233,15 +253,28 @@ List<PlaceGroup> placesForForm(
     if (singleRows.isNotEmpty) PlaceGroup(label: 'Single checkouts', rows: singleRows..sort(_byRank)),
     if (folderRows.isNotEmpty) PlaceGroup(label: 'Other folders', rows: folderRows),
   ];
-  // Groups keep the order they had (the board's), and move as a whole to where
-  // their most recent place was.
-  final ordered = [
-    for (final (i, g) in groups.indexed) (i, g, g.rows.fold<int>(1 << 30, (m, r) => r.rank < m ? r.rank : m)),
-  ]..sort((a, b) => a.$3 != b.$3 ? a.$3.compareTo(b.$3) : a.$1.compareTo(b.$1));
+  // Which group is alive comes before which was touched last: a supervisor
+  // opens this form to work where something is running, and the two rows the
+  // form shows must not be spent on folders nobody is in. Then the group whose
+  // place the person was in most recently.
+  final ordered =
+      [
+        for (final (i, g) in groups.indexed)
+          (
+            i,
+            g,
+            g.rows.fold<int>(0, (m, r) => r.status.rollupRank > m ? r.status.rollupRank : m),
+            g.rows.fold<int>(1 << 30, (m, r) => r.rank < m ? r.rank : m),
+          ),
+      ]..sort((a, b) {
+        if (a.$3 != b.$3) return b.$3.compareTo(a.$3);
+        return a.$4 != b.$4 ? a.$4.compareTo(b.$4) : a.$1.compareTo(b.$1);
+      });
   return [for (final e in ordered) e.$2];
 }
 
 PlaceEntry _entryOf(
+  String? machineUser,
   Place place,
   Map<String, Workspace> workspaces,
   Map<String, _Rollup> rollups,
@@ -255,6 +288,8 @@ PlaceEntry _entryOf(
       repoName: place.repoName,
       checkoutName: place.checkoutName,
       isLinked: place.isLinked,
+      machineUser: machineUser,
+      inRepoGroup: false,
     ),
     path: place.checkoutPath,
     kind: PlaceKind.checkout,

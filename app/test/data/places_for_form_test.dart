@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/herdr_models.dart' show AgentStatus;
 import 'package:herdr_mobile/data/models/places_for_form.dart';
+import 'package:herdr_mobile/data/models/repo_facts.dart';
 
 import '../support/worktree_fixtures.dart';
 
@@ -26,6 +27,126 @@ void main() {
     'repo_root': path,
   };
 
+  group('when herdr reports no provenance (herdr-core answers worktree: null)', () {
+    test('a group with something running comes before folders nobody is in', () {
+      final snapshot = snapshotOf(
+        workspaces: [wireWorkspace('w1'), wireWorkspace('w2'), wireWorkspace('w3')],
+        panes: [
+          // A folder nobody is in, first in herdr's own order.
+          wirePaneIn('p1', 'w1', 'w1:t1', cwd: '/home/u/projects/old', agent: null),
+          wirePaneIn('p2', 'w2', 'w2:t1', cwd: '/home/u/projects/herdr-mobile', agent: 'omp', status: 'working'),
+          wirePaneIn('p3', 'w3', 'w3:t1', cwd: '/home/u/.herdr/worktrees/herdr-mobile/tab-sync', agent: 'omp'),
+        ],
+      );
+      const common = '/home/u/projects/herdr-mobile/.git';
+      final facts = {
+        '/home/u/projects/herdr-mobile': const RepoFacts(
+          path: '/home/u/projects/herdr-mobile',
+          repoRoot: '/home/u/projects/herdr-mobile',
+          repoName: 'herdr-mobile',
+          gitDir: common,
+          commonDir: common,
+          isLinked: false,
+        ),
+        '/home/u/.herdr/worktrees/herdr-mobile/tab-sync': const RepoFacts(
+          path: '/home/u/.herdr/worktrees/herdr-mobile/tab-sync',
+          repoRoot: '/home/u/projects/herdr-mobile',
+          repoName: 'herdr-mobile',
+          gitDir: '$common/worktrees/tab-sync',
+          commonDir: common,
+          isLinked: true,
+        ),
+      };
+
+      final groups = placesForForm(snapshot, repoFacts: facts);
+      expect(groups.first.label, 'herdr-mobile', reason: 'the two rows are spent where work is happening');
+      expect(groups.last.label, 'Other folders');
+    });
+
+    test('the files group the checkouts into their repo', () {
+      // Four workspaces, plain as far as herdr is concerned, and the panes say
+      // where each one works.
+      final snapshot = snapshotOf(
+        workspaces: [
+          wireWorkspace('w1', label: 'switch'),
+          wireWorkspace('w2', label: 'switch'),
+          wireWorkspace('w3', label: 'tab-sync'),
+        ],
+        panes: [
+          wirePaneIn('p1', 'w1', 'w1:t1', cwd: '/home/u/projects/herdr-mobile', agent: 'omp'),
+          wirePaneIn('p2', 'w2', 'w2:t1', cwd: '/home/u/.herdr/worktrees/herdr-mobile/workspace-lists', agent: 'omp'),
+          wirePaneIn('p3', 'w3', 'w3:t1', cwd: '/home/u/.herdr/worktrees/herdr-mobile/tab-sync', agent: 'claude'),
+        ],
+      );
+      const common = '/home/u/projects/herdr-mobile/.git';
+      final facts = {
+        '/home/u/projects/herdr-mobile': const RepoFacts(
+          path: '/home/u/projects/herdr-mobile',
+          repoRoot: '/home/u/projects/herdr-mobile',
+          repoName: 'herdr-mobile',
+          gitDir: common,
+          commonDir: common,
+          isLinked: false,
+        ),
+        '/home/u/.herdr/worktrees/herdr-mobile/workspace-lists': const RepoFacts(
+          path: '/home/u/.herdr/worktrees/herdr-mobile/workspace-lists',
+          repoRoot: '/home/u/projects/herdr-mobile',
+          repoName: 'herdr-mobile',
+          gitDir: '$common/worktrees/workspace-lists',
+          commonDir: common,
+          isLinked: true,
+        ),
+        '/home/u/.herdr/worktrees/herdr-mobile/tab-sync': const RepoFacts(
+          path: '/home/u/.herdr/worktrees/herdr-mobile/tab-sync',
+          repoRoot: '/home/u/projects/herdr-mobile',
+          repoName: 'herdr-mobile',
+          gitDir: '$common/worktrees/tab-sync',
+          commonDir: common,
+          isLinked: true,
+        ),
+      };
+
+      final groups = placesForForm(snapshot, repoFacts: facts, machineUser: 'switch');
+
+      expect(groups, hasLength(1), reason: 'one repo, not three folders');
+      final group = groups.single;
+      expect(group.label, 'herdr-mobile');
+      expect(group.isRepo, isTrue);
+      expect(group.rows, hasLength(3));
+      expect(group.rows.first.title, 'Main checkout', reason: 'the repo\'s own checkout names itself');
+      expect(group.rows.first.secondLine, isNull, reason: 'only where it decides, and it does not here');
+      expect(group.rows.map((r) => r.title), containsAll(['workspace-lists', 'tab-sync']));
+      expect(group.mainCheckout, '/home/u/projects/herdr-mobile');
+    });
+
+    test('the branch names a worktree where two of them sit in one repo', () {
+      final snapshot = snapshotOf(
+        workspaces: [wireWorkspace('w1'), wireWorkspace('w2')],
+        panes: [
+          wirePaneIn('p1', 'w1', 'w1:t1', cwd: '/home/u/.herdr/worktrees/herdr-mobile/a', agent: 'omp'),
+          wirePaneIn('p2', 'w2', 'w2:t1', cwd: '/home/u/.herdr/worktrees/herdr-mobile/b', agent: 'omp'),
+        ],
+      );
+      const common = '/home/u/projects/herdr-mobile/.git';
+      RepoFacts at(String name, String branch) => RepoFacts(
+        path: '/home/u/.herdr/worktrees/herdr-mobile/$name',
+        repoRoot: '/home/u/projects/herdr-mobile',
+        repoName: 'herdr-mobile',
+        gitDir: '$common/worktrees/$name',
+        commonDir: common,
+        isLinked: true,
+        branch: branch,
+      );
+      final facts = {
+        '/home/u/.herdr/worktrees/herdr-mobile/a': at('a', 'feat/a'),
+        '/home/u/.herdr/worktrees/herdr-mobile/b': at('b', 'feat/b'),
+      };
+
+      final group = placesForForm(snapshot, repoFacts: facts, branchOf: (path) => facts[path]?.branch).single;
+      expect(group.rows.map((r) => r.secondLine), ['feat/a', 'feat/b']);
+    });
+  });
+
   group('the groups a person sees', () {
     test('a repo with several checkouts is one group, a single one is a section row', () {
       final snapshot = snapshotOf(
@@ -46,7 +167,9 @@ void main() {
       expect([for (final r in groups.first.rows) r.title], ['Main checkout', 'tab-sync']);
       expect(groups.last.label, 'Single checkouts');
       expect(groups.last.repoKey, isNull);
-      expect([for (final r in groups.last.rows) r.title], ['Main checkout']);
+      // A repo with one open checkout has no worktree beside it to be told
+      // apart from, so its folder names it, not `Main checkout`.
+      expect([for (final r in groups.last.rows) r.title], ['hb9-wf']);
     });
 
     test('a folder no repo owns is a place under Other folders', () {

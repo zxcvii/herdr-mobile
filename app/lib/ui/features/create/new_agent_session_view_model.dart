@@ -6,7 +6,7 @@ import 'package:herdr_mobile/ui/core/kit.dart' show Dwell;
 
 import '../../../data/acp/agent_host.dart';
 import '../../../data/models/herdr_models.dart';
-import '../../../data/models/places.dart' show trimTrailingSlash;
+import '../../../data/models/places.dart';
 import '../../../data/models/places_for_form.dart';
 import '../../../data/models/worktrees.dart';
 import '../../../data/repositories/agent_session.dart';
@@ -165,16 +165,30 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   List<PlaceGroup> get places {
     final m = connection;
     if (m == null) return const [];
-    if (_places == null || !identical(_placesFrom, m.snapshot) || _placesBranches != m.branchesVersion) {
-      _placesFrom = m.snapshot;
+    // `m.places` is rebuilt when the snapshot or the machine's repo facts
+    // change: on herdr-core the groups only exist once the files have been
+    // read, so a cache keyed on the snapshot alone would keep the pile of
+    // folders it built before that.
+    if (_places == null || !identical(_placesFrom, m.places) || _placesBranches != m.branchesVersion) {
+      _placesFrom = m.places;
       _placesBranches = m.branchesVersion;
-      _places = placesForForm(m.snapshot, branchOf: m.branchOf);
+      _places = placesForForm(
+        m.snapshot,
+        branchOf: m.branchOf,
+        repoFacts: m.repoFacts,
+        // herdr-core names a space after the machine's user when nobody named
+        // it, and four spaces called `switch` name nothing.
+        machineUser: m.profile.username,
+      );
     }
     return _places!;
   }
 
   List<PlaceGroup>? _places;
-  Snapshot? _placesFrom;
+
+  /// The connection's place index the cache was built from: it is rebuilt when
+  /// the snapshot or the repo facts change, and this cache follows it.
+  PlaceIndex? _placesFrom;
   int _placesBranches = -1;
 
   /// The folder used last on the chosen machine; empty when none.

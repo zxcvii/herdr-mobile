@@ -349,6 +349,15 @@ repo owns), a repo's name once in a header with its count, its checkouts on one
   `…/herdr-mobile/tab-sync` and `…/projects/herdr-mobile` — the same weight, the
   least informative part of each path, and no way to tell the repo from its
   checkout.
+- **Where a repo comes from.** herdr-core reports no `workspace.worktree` on
+  every workspace (verified on 0.1.23), so the app reads the machine's own
+  `.git` files once per connection (`data/services/repo_probe.dart`): a
+  `<checkout>/.git` folder means the repo's own checkout, a `.git` file naming
+  `<main>/.git/worktrees/<name>` means a linked one, and `HEAD` names the
+  branch. Paths are resolved through links, because a checkout reached by one
+  spelling (`~/projects/x`) must share a key with the worktrees git names by
+  its real path (`~/orca/projects/x`). Without this, one repo's six checkouts
+  were six unrelated folders.
 - **One loud row.** The right side says how many agents work there, in the
   status colour only when one needs the person; the chosen place rests on
   `accentWash` with a tick. A checkout herdr closed is dimmed in its glyph and

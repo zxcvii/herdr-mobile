@@ -39,6 +39,14 @@ Nothing on this form starts something except those two buttons, held to by
 
 Full rules: `docs/DESIGN.md`, "The place list". What the form does with it:
 
+- **Where a repo comes from.** The groups are built from herdr's workspace
+  provenance when it reports one, and otherwise from the machine's own `.git`
+  files (read once per connection, links resolved). A workspace herdr-core
+  names after the machine's user (`switch`) is not a name the person typed and
+  never becomes a title.
+- **Alive first.** A group with an agent that needs the person, or is working,
+  comes before folders nobody is in; then the group whose place was used most
+  recently. The form shows two rows, so they are spent where work is happening.
 - **Two places, then `Show all N places`.** The form's height is what the
   Start bar and the keyboard compete for, so the list never grows past two
   rows, and the sheet's own total is that same number (a closed checkout is

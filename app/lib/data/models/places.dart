@@ -1,4 +1,5 @@
 import 'herdr_models.dart';
+import 'repo_facts.dart';
 
 /// A checkout of a repo that herdr has open as a workspace: where a folder
 /// "lives" for a person who thinks in repos and worktrees, not paths.
@@ -78,29 +79,57 @@ List<String> recentFolders(Snapshot snapshot, {int max = maxRecentFolders}) {
   return out;
 }
 
+/// The facts of the checkout [cwd] is in (the deepest one that contains it).
+RepoFacts? _factsAt(String? cwd, Map<String, RepoFacts> facts) {
+  if (cwd == null || facts.isEmpty) return null;
+  final dir = trimTrailingSlash(cwd);
+  RepoFacts? best;
+  for (final f in facts.values) {
+    final inside = dir == f.path || dir.startsWith('${f.path}/');
+    if (inside && (best == null || f.path.length > best.path.length)) best = f;
+  }
+  return best;
+}
+
 /// Which repo and checkout a folder belongs to, read from the workspaces' git
-/// provenance. Built per snapshot; one instance answers every where-line, so
+/// provenance, or from the machine's own `.git` files ([repoFacts]) when herdr
+/// reports none: herdr-core sends `worktree: null` for every workspace, and then
+/// this is the only way a repo's checkouts find each other. Built per snapshot; one instance answers every where-line, so
 /// the board, the notification and the toast name a folder the same way.
 class PlaceIndex {
   PlaceIndex._(this.repos, this._places, this._groupOf, this.anchors);
 
-  factory PlaceIndex.of(Snapshot s) {
+  factory PlaceIndex.of(Snapshot s, {Map<String, RepoFacts> repoFacts = const {}}) {
     final byRepo = <String, List<Workspace>>{};
     final places = <Place>[];
     final anchors = <String, Place>{};
+    // Where each workspace works, for a workspace herdr gives no provenance:
+    // its first pane that knows its folder.
+    final cwdOf = <String, String>{};
+    for (final p in s.panes) {
+      final cwd = p.cwd;
+      if (cwd != null && cwd.isNotEmpty) cwdOf.putIfAbsent(p.workspaceId, () => cwd);
+    }
+    final nameOfRepo = <String, String>{};
+    final linkedOf = <String, bool>{};
     for (final w in s.workspaces) {
       final wt = w.worktree;
-      if (wt == null) continue;
-      byRepo.putIfAbsent(wt.repoKey, () => []).add(w);
+      final facts = wt == null ? _factsAt(cwdOf[w.id], repoFacts) : null;
+      final repoKey = wt?.repoKey ?? facts?.commonDir;
+      if (repoKey == null) continue;
+      final checkoutPath = trimTrailingSlash(wt?.checkoutPath ?? facts!.path);
       final place = Place(
-        repoKey: wt.repoKey,
-        repoName: wt.repoName,
-        checkoutPath: trimTrailingSlash(wt.checkoutPath),
+        repoKey: repoKey,
+        repoName: wt?.repoName ?? facts!.repoName,
+        checkoutPath: checkoutPath,
         workspaceId: w.id,
-        isLinked: wt.isLinked,
+        isLinked: wt?.isLinked ?? facts!.isLinked,
       );
+      byRepo.putIfAbsent(repoKey, () => []).add(w);
       places.add(place);
-      anchors.putIfAbsent(wt.repoKey, () => place);
+      nameOfRepo[repoKey] = place.repoName;
+      linkedOf[w.id] = place.isLinked;
+      anchors.putIfAbsent(repoKey, () => place);
     }
     final repos = <RepoGroup>[];
     final groupOf = <String, RepoGroup>{};
@@ -109,8 +138,11 @@ class PlaceIndex {
       if (ws.length < 2) continue;
       final group = RepoGroup(
         repoKey: entry.key,
-        repoName: ws.first.worktree!.repoName,
-        checkouts: [...ws.where((w) => !w.worktree!.isLinked), ...ws.where((w) => w.worktree!.isLinked)],
+        repoName: nameOfRepo[entry.key] ?? folderNameOf(entry.key),
+        // The repo's own checkout first, then its linked worktrees: the same
+        // order the machine screen shows. Read from the places built above,
+        // since herdr no longer states it.
+        checkouts: [...ws.where((w) => linkedOf[w.id] == false), ...ws.where((w) => linkedOf[w.id] == true)],
       );
       repos.add(group);
       for (final w in ws) {
