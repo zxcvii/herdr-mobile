@@ -45,6 +45,14 @@ abstract interface class SessionLogLocator {
   /// menus. [locate] has the final word.
   bool mayLocate(Pane pane);
 
+  /// Whether a log may appear later with nothing for the person to set up,
+  /// because the agent looks for itself (omp's and Codex's are found from the
+  /// file their process holds open): a pane without one has not started a
+  /// session yet, so its menu keeps `Show chat` dimmed instead of dropping it.
+  /// False: the log needs herdr's report or a hook, which the menu offers as
+  /// its own row.
+  bool mayLocateLater(Pane pane);
+
   Future<LogLocation> locate(MachineConnection machine, Pane pane);
 }
 
@@ -63,6 +71,9 @@ class OmpLocator implements SessionLogLocator {
 
   @override
   bool mayLocate(Pane pane) => FleetAgent.logPathOf(pane) != null;
+
+  @override
+  bool mayLocateLater(Pane pane) => true;
 
   @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {

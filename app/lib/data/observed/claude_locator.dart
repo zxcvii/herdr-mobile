@@ -44,6 +44,11 @@ class ClaudeLocator implements SessionLogLocator {
   @override
   bool mayLocate(Pane pane) => FleetAgent.kindOf(pane) == 'claude';
 
+  /// No: a pane whose locator says nothing runs no Claude at all, and one whose
+  /// log is missing needs herdr's hook, offered as the menu's own row.
+  @override
+  bool mayLocateLater(Pane pane) => false;
+
   @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
     final found = await locateWith(machine.files, machine.api.paneProcessInfo, pane);

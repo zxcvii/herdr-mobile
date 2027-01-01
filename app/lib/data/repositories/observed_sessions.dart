@@ -74,6 +74,18 @@ class ObservedSessions extends ChangeNotifier {
   /// through its log.
   bool supports(MachineConnection machine, String paneId) => _kindOf(machine, paneId) != null;
 
+  /// Whether pane [paneId]'s agent may get a session later with nothing for the
+  /// person to set up (it looks for itself): its menu then keeps `Show chat`
+  /// dimmed, with that reason, instead of leaving the person wondering why the
+  /// menu has no way to the chat.
+  bool couldReport(MachineConnection machine, String paneId) {
+    final pane = machine.paneById(paneId);
+    if (pane == null) return false;
+    final label = FleetAgent.kindOf(pane);
+    final kind = label == null ? null : _kinds[label];
+    return kind != null && kind.locator.mayLocateLater(pane);
+  }
+
   /// The herdr integration target of the agent in pane [paneId] when herdr
   /// reports no session for it (an agent that does not need one, like omp,
   /// has no target): installing the integration makes it readable as a chat.

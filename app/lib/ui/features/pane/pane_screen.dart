@@ -234,6 +234,22 @@ class _PaneScreenState extends State<PaneScreen> {
     );
   }
 
+  /// The way to this pane's chat, or — for an agent the machine finds by
+  /// itself, which has no session until it starts one — the same row, dimmed
+  /// with that reason, so the chat reads as coming rather than missing.
+  SheetAction? _chatAction(BuildContext context, MachineConnection? machine, ObservedSessions? observed) {
+    if (machine == null || observed == null) return null;
+    final view = agentViewAction(context, widget.agent, AgentView.terminal);
+    if (observed.supports(machine, _paneId)) return view;
+    if (!observed.couldReport(machine, _paneId)) return null;
+    return SheetAction(
+      label: view.label,
+      icon: view.icon,
+      onTap: view.onTap,
+      unavailable: 'Shows once the agent has started a session.',
+    );
+  }
+
   void _showActions() {
     final title = _title.value?.title ?? _paneId;
     final machine = _machine;
@@ -256,8 +272,7 @@ class _PaneScreenState extends State<PaneScreen> {
         ],
         actions: [
           // An agent whose log the app can follow has its chat as well.
-          if (machine != null && observed != null && observed.supports(machine, _paneId))
-            agentViewAction(context, widget.agent, AgentView.terminal),
+          ?_chatAction(context, machine, observed),
           if (machine != null && connectTarget != null)
             SheetAction(
               label: 'Read as chat…',

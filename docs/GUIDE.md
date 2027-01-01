@@ -622,6 +622,11 @@ options`. The choice is remembered for that agent until the app restarts; the
 default is in Settings > Agents > `Open agents as`. Other terminal agents
 have only the terminal.
 
+For an agent the machine finds by itself — omp and Codex on a herdr-core
+machine, from the file the agent holds open — a pane that has not started a
+session yet keeps `Show chat` in `Pane options`, dimmed, with that reason: the
+chat is coming once the agent begins a turn, not missing.
+
 The chat needs the app to find the agent's log. omp tells herdr where it is.
 For Claude Code and Codex, herdr's hook has to report the session: if the
 terminal's `Pane options` offers `Read as chat…`, tap it and confirm to install

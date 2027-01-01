@@ -39,6 +39,9 @@ class CodexLocator implements SessionLogLocator {
   bool mayLocate(Pane pane) => pane.session != null && FleetAgent.kindOf(pane) == 'codex';
 
   @override
+  bool mayLocateLater(Pane pane) => FleetAgent.kindOf(pane) == 'codex';
+
+  @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
     final found = await locateWith(machine.files, pane, machineId: machine.profile.id);
     // herdr-core's host reports the rollout file Codex holds open; a pane it could

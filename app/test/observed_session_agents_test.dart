@@ -435,6 +435,9 @@ class _Scripted implements SessionLogLocator {
   bool mayLocate(Pane pane) => true;
 
   @override
+  bool mayLocateLater(Pane pane) => false;
+
+  @override
   Future<LogLocation> locate(MachineConnection machine, Pane pane) async {
     asked++;
     final path = found;

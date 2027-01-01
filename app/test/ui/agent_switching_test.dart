@@ -942,10 +942,10 @@ void main() {
   group('the Chat | Terminal toggle', () {
     // p1 runs claude in a plain terminal; p2 runs omp, whose log the app can
     // follow, so it has a chat too.
-    Future<(UiHarness, List<SingleChildWidget>)> withOmp() async {
+    Future<(UiHarness, List<SingleChildWidget>)> withOmp({bool session = true}) async {
       final snapshot = _snapshot([_pane(1, 'idle'), _pane(2, 'idle', agent: 'omp')]);
       final p2 = (snapshot['panes'] as List).cast<Map<String, dynamic>>().firstWhere((p) => p['pane_id'] == _id(2));
-      p2['agent_session'] = {'agent': 'omp', 'kind': 'path', 'value': ompLog};
+      p2['agent_session'] = session ? {'agent': 'omp', 'kind': 'path', 'value': ompLog} : null;
       final h = await UiHarness.create([
         (profile: const MachineProfile(id: _machine, label: 'box', host: 'h', username: 'u'), snapshot: snapshot),
       ]);
@@ -1003,6 +1003,26 @@ void main() {
 
       await _open(tester, _id(2));
       expect(find.byType(AgentSessionScreen), findsOneWidget);
+      await teardownUi(tester, h);
+    });
+
+    testWidgets('an agent the machine finds by itself keeps Show chat, dimmed with its reason', (tester) async {
+      final (h, observed) = await withOmp(session: false);
+      await _pump(tester, h, home: _panesHome(2), extra: observed);
+
+      await _open(tester, _id(2));
+      expect(find.byType(PaneScreen), findsOneWidget, reason: 'no session yet, so its terminal');
+
+      await tester.tap(find.byTooltip('Pane options'));
+      await settle(tester);
+      expect(find.text('Duplicate'), findsOneWidget, reason: 'the sheet is open');
+      expect(find.text('Show chat'), findsOneWidget, reason: 'the chat is coming, not missing');
+      expect(find.text('Shows once the agent has started a session.'), findsOneWidget);
+
+      await tester.tap(find.text('Show chat'));
+      await settle(tester);
+      expect(find.byType(AgentSessionScreen), findsNothing, reason: 'dimmed and inert');
+      expect(find.byType(PaneScreen), findsOneWidget);
       await teardownUi(tester, h);
     });
 
