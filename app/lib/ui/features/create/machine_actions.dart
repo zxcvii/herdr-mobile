@@ -4,6 +4,7 @@ import 'package:herdr_mobile/ui/core/kit.dart' show Dwell;
 
 import '../../../data/models/herdr_models.dart';
 import '../../../data/repositories/machine_connection.dart';
+import '../../../data/repositories/terminal_launch.dart' show workspaceFolder;
 import '../../../data/services/herdr_api.dart';
 import '../../../data/services/herdr_transport.dart';
 import '../../../data/words/error_words.dart' show unsupportedOn;
@@ -93,17 +94,9 @@ class MachineActions {
     return (error: error, paneId: error == null ? paneId : null);
   }
 
-  /// Where the workspace is working: the cwd of its first pane that has one.
-  String? _folderOf(Workspace workspace) {
-    final snap = machine.snapshot;
-    for (final tab in snap.tabsOf(workspace.id)) {
-      for (final pane in snap.panesOf(tab.id)) {
-        final cwd = pane.cwd;
-        if (cwd != null && cwd.startsWith('/')) return cwd;
-      }
-    }
-    return null;
-  }
+  /// Where the workspace is working: its worktree's checkout, else the cwd of
+  /// its first pane that has one (the same rule as [workspaceHolding]).
+  String? _folderOf(Workspace workspace) => workspaceFolder(machine.snapshot, workspace);
 
   Future<String?> _run(Future<void> Function() call, {bool goneIsFine = false}) async {
     String? problem;

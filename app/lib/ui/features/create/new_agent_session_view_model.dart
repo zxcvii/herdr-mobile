@@ -11,6 +11,8 @@ import '../../../data/repositories/agent_session.dart';
 import '../../../data/repositories/agent_session_settings.dart';
 import '../../../data/repositories/fleet_repository.dart';
 import '../../../data/repositories/machine_connection.dart';
+import '../../../data/repositories/session_launcher.dart' show FolderNotFoundException;
+import '../../../data/repositories/terminal_launch.dart';
 import '../../../data/services/herdr_api.dart';
 import '../../../data/services/herdr_transport.dart';
 import '../../../data/words/error_words.dart' show unsupportedOn;
@@ -24,6 +26,34 @@ String? agentFolderError(String? folder) {
   final problem = folderError(folder);
   if (problem != null) return problem;
   return folder!.trim().startsWith('/') ? null : 'An absolute path, starting with /';
+}
+
+/// How a start runs the agent: as a keeper session over ACP, whose screen is
+/// the chat, or as the agent's own command in a terminal, whose screen is its
+/// pane (terminal and, when the machine reports the session, chat).
+enum LaunchMode { chat, terminal }
+
+/// What a start that worked made: a keeper session (the chat) or a pane the
+/// agent runs in (the terminal).
+sealed class StartedLaunch {
+  const StartedLaunch();
+}
+
+/// A keeper session, opened as its chat.
+final class StartedChat extends StartedLaunch {
+  const StartedChat(this.session);
+
+  final AgentSessionView session;
+}
+
+/// A pane in [machineId] running the agent itself, opened as its terminal.
+final class StartedTerminal extends StartedLaunch {
+  const StartedTerminal({required this.machineId, required this.paneId, required this.agentLabel, required this.cwd});
+
+  final String machineId;
+  final String paneId;
+  final String agentLabel;
+  final String cwd;
 }
 
 /// Where the session runs, within the repo of the typed folder.
@@ -78,6 +108,19 @@ class NewAgentSessionViewModel extends ChangeNotifier {
 
   /// What a duplicate starts from; null for a form opened empty.
   final SessionPrefill? prefill;
+
+  /// Chat (ACP) until the person picks otherwise: the start that remembers
+  /// nothing else does not start remembering this.
+  LaunchMode get mode => _mode;
+  LaunchMode _mode = LaunchMode.chat;
+
+  /// What the form's mode control calls when the person picks one.
+  void selectMode(LaunchMode mode) {
+    if (mode == _mode) return;
+    _mode = mode;
+    notifyListeners();
+  }
+
   final Random _random;
 
   final FleetRepository _fleet;
@@ -324,9 +367,11 @@ class NewAgentSessionViewModel extends ChangeNotifier {
 
   /// Starts the session in [folder], or in the checkout [choice] names within
   /// its repo; [branch] names the branch of a new worktree (empty: herdr
-  /// names it). Null when it did not start; [error] says why. The caller
-  /// opens the returned session.
-  Future<AgentSessionView?> start(String folder, {String branch = ''}) async {
+  /// names it). In [LaunchMode.chat] it starts a keeper session; in
+  /// [LaunchMode.terminal] it starts the agent's own command in a tab. Null
+  /// when it did not start; [error] says why. The caller opens what was
+  /// started.
+  Future<StartedLaunch?> start(String folder, {String branch = ''}) async {
     if (_busy) return null;
     final m = machine;
     final path = folder.trim();
@@ -392,9 +437,34 @@ class NewAgentSessionViewModel extends ChangeNotifier {
           // reuse this worktree, not make a second.
           _adopt(path, worktree);
       }
+      if (_mode == LaunchMode.terminal) {
+        final route = agentRouteById(agentId);
+        if (route == null) {
+          return _fail(NewSessionError('There is no way to run this agent', 'Pick an agent the machine can run.'));
+        }
+        final launched = await TerminalLaunch(m).start(route: route, folder: cwd);
+        unawaited(_settings.remember(machineId: m.profile.id, agent: agentId, folder: path));
+        if (launched.problem case final problem?) {
+          return _fail(NewSessionError('The agent didn’t start', problem));
+        }
+        return StartedTerminal(machineId: m.profile.id, paneId: launched.paneId, agentLabel: route.label, cwd: cwd);
+      }
       final session = await _sessions.start(machine: m, agent: agentId, cwd: cwd);
       unawaited(_settings.remember(machineId: m.profile.id, agent: agentId, folder: path));
-      return session;
+      return StartedChat(session);
+    } on FolderNotFoundException catch (e) {
+      return _fail(
+        NewSessionError(
+          'Check the form',
+          '${e.folder} doesn’t exist on ${m.profile.label}. It opened ${e.actual} instead.',
+        ),
+      );
+    } on HerdrApiException catch (e) {
+      return _fail(NewSessionError('Couldn’t start the terminal', e.message));
+    } on HerdrTransportException catch (e) {
+      return _fail(NewSessionError('Couldn’t start the terminal', e.message));
+    } on TimeoutException {
+      return _fail(NewSessionError('Couldn’t start the terminal', 'The machine didn’t answer in time.'));
     } on AgentHostException catch (e) {
       final w = made;
       return _fail(
@@ -447,7 +517,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     );
   }
 
-  AgentSessionView? _fail(NewSessionError error) {
+  StartedLaunch? _fail(NewSessionError error) {
     _error = error;
     if (!_disposed) notifyListeners();
     return null;

@@ -180,19 +180,41 @@ class _FormState extends State<_Form> {
     final nav = Navigator.of(context);
     final toaster = Toaster.of(context);
     setState(() => _opening = open);
-    final session = await _vm.start(_folder.text, branch: _branch.text);
-    if (session == null) return;
-    if (open) {
-      if (!mounted) return;
-      unawaited(openAgent(nav.context, SessionAgent(session.key), replace: true));
-    } else {
-      if (mounted) nav.pop();
-      showStartedToast(
-        toaster,
-        message:
-            '${session.agentLabel} started in ${placeName(session.machine.places, session.cwd)} · ${session.machine.profile.label}',
-        onOpen: () => unawaited(openAgent(nav.context, SessionAgent(session.key))),
-      );
+    final started = await _vm.start(_folder.text, branch: _branch.text);
+    final m = _vm.machine;
+    switch (started) {
+      case null:
+        return;
+      case StartedChat(:final session):
+        if (open) {
+          if (!mounted) return;
+          unawaited(openAgent(nav.context, SessionAgent(session.key), replace: true));
+        } else {
+          if (mounted) nav.pop();
+          showStartedToast(
+            toaster,
+            message:
+                '${session.agentLabel} started in ${placeName(session.machine.places, session.cwd)} · ${session.machine.profile.label}',
+            onOpen: () => unawaited(openAgent(nav.context, SessionAgent(session.key))),
+          );
+        }
+      case StartedTerminal(:final machineId, :final paneId, :final agentLabel, :final cwd):
+        // The pane is the session. It opens as its terminal whatever "Open
+        // agents as" says: the person asked for a terminal, and the chat (when
+        // the machine reports the agent's session) stays one action away.
+        final agent = PaneAgent(machineId, paneId);
+        final where = m == null ? cwd : placeName(m.places, cwd);
+        if (open) {
+          if (!mounted) return;
+          unawaited(openAgent(nav.context, agent, view: AgentView.terminal, replace: true));
+        } else {
+          if (mounted) nav.pop();
+          showStartedToast(
+            toaster,
+            message: '$agentLabel started in $where · ${m?.profile.label ?? machineId}',
+            onOpen: () => unawaited(openAgent(nav.context, agent, view: AgentView.terminal)),
+          );
+        }
     }
   }
 
@@ -340,6 +362,11 @@ class _FormState extends State<_Form> {
                           endsWithField: false,
                           children: [_AgentChips(vm: vm)],
                         ),
+                        FormSection(
+                          label: 'How it starts',
+                          endsWithField: false,
+                          children: [_ModeField(vm: vm)],
+                        ),
                         ListRow(
                           title: 'Past sessions',
                           subtitle: 'Continue a conversation an agent kept',
@@ -361,6 +388,39 @@ class _FormState extends State<_Form> {
           _StartBar(vm: vm, opening: _opening, onStart: vm.canStart ? _start : null),
         ],
       ),
+    );
+  }
+}
+
+/// The launch mode: the ACP chat (the default), or the agent's own command in
+/// a terminal. The line under it names only what a terminal session lacks —
+/// never that chat is missing, because a pane keeps both of its views.
+class _ModeField extends StatelessWidget {
+  const _ModeField({required this.vm});
+
+  final NewAgentSessionViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Segmented<LaunchMode>(
+          options: const [SegmentOption(LaunchMode.chat, 'Chat (ACP)'), SegmentOption(LaunchMode.terminal, 'Terminal')],
+          value: vm.mode,
+          onChanged: vm.selectMode,
+        ),
+        if (vm.mode == LaunchMode.terminal)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.sm),
+            child: Text(
+              'Runs ${agentName(vm.agent)} itself, as herdr does: its terminal here, and its chat once '
+              'the machine reports the session. No session list, no keeper resume, no history of its own.',
+              style: Type.caption.copyWith(color: ds.textSecondary),
+            ),
+          ),
+      ],
     );
   }
 }

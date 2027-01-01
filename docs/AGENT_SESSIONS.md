@@ -35,6 +35,27 @@ permission request and a scraped prompt both fill it: `PromptInfo.subject` /
 `QuickReply.risk` (Approvals) are that shared model. Opening a row opens the
 pane (terminal) or the transcript (agent).
 
+### Starting a session as a terminal
+
+A start can also be the agent's own command in a pane, not a keeper: the
+new-session form's `Terminal` mode (**Chat (ACP)** stays the default, nothing
+remembered). `TerminalLaunch`
+(`app/lib/data/repositories/terminal_launch.dart`) picks the workspace whose
+folder holds the session folder (deepest wins, a linked worktree's own among
+them: its `worktree.checkout_path`, else its first pane's cwd), else makes one
+with `workspace.create` named `<agent> · <folder>`; adds a tab with
+`tab.create` in that folder; names it with `tab.rename`; and types the agent's
+own command — `AgentRoute.tui` (`omp`, `claude`, `cursor-agent`), never the
+npx ACP adapter — into the pane with `pane.send_input`, each word quoted by
+`quoteShell`. No keeper is started, so the tab is an ordinary pane: the agent's
+own TUI at the desk, and on the phone its terminal view plus its chat whenever
+the machine reports `agent_session` for it. Absent by design: the keeper's
+session list, keeper resume and ACP history. A shell that cannot start the
+command is read back from `pane.read` and reported with the shell's own line;
+the tab stays so the person can fix it or close it. The start opens the pane in
+its terminal view (`AgentView.terminal`), not the "Open agents as" setting.
+Not run on a phone against a live machine.
+
 ## Data model (built)
 
 Layers, all pure Dart (no Flutter), `app/lib/data/acp/`:
