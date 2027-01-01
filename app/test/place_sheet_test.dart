@@ -151,6 +151,7 @@ void main() {
     await openSheet(tester);
 
     expect(find.text('Open in'), findsOneWidget);
+    expect(find.textContaining('· 2 places'), findsOneWidget, reason: 'the same number the form gave');
     expect(find.text('herdr-mobile'), findsOneWidget);
     expect(find.text('· 3'), findsOneWidget, reason: 'main, tab-sync and the closed one');
     expect(find.text('audit-loop'), findsOneWidget);
@@ -190,7 +191,7 @@ void main() {
     final asked = <String>[];
     await openSheet(tester, onNew: (path) => asked.add(path));
 
-    await tester.tap(find.text('New worktree'));
+    await tester.tap(find.byTooltip('New worktree in herdr-mobile'));
     await tester.pump();
     expect(asked, [_primary]);
   });
@@ -248,7 +249,7 @@ void main() {
     await tester.pump();
     expect(find.text('Main checkout'), findsNothing, reason: 'the search left only the linked checkout');
 
-    await tester.tap(find.text('New worktree'));
+    await tester.tap(find.byTooltip('New worktree in herdr-mobile'));
     await tester.pump();
     expect(asked, [_primary], reason: 'the repo, never the row a filter left in front');
   });

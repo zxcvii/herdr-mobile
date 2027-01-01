@@ -101,7 +101,7 @@ void main() {
     expect(find.byType(PlaceRow), findsNWidgets(2));
     expect(find.byType(PlaceShowAllRow), findsOneWidget);
     expect(find.text('Show all 10 places'), findsOneWidget);
-    expect(find.text('10 places'), findsNothing, reason: 'the count is said once, in Show all 10 places');
+    expect(find.text('10 places'), findsNothing, reason: 'the section header says no count');
     expect(find.text('· 4'), findsOneWidget, reason: 'the repo has four checkouts, though the cap shows two');
   });
 
@@ -171,6 +171,44 @@ void main() {
     // The rail spans the rows it ties together, not the header above them.
     final rail = tester.getSize(find.byWidget(rails.first));
     expect(rail.width, lessThanOrEqualTo(1.0));
+  });
+
+  testWidgets('the repo header is a heading a screen reader can jump between', (tester) async {
+    await tester.pumpWidget(
+      _app(PlaceList(groups: placesForForm(_machine()), selected: '', onPick: (_) {}, onShowAll: () {})),
+    );
+    final header = tester.getSemantics(find.byType(PlaceGroupHeader));
+    expect(header.flagsCollection.isHeader, isTrue);
+  });
+
+  testWidgets('only the row that moved is deaf, not the list', (tester) async {
+    PlaceGroup order(List<String> titles) => PlaceGroup(
+      label: 'herdr-mobile',
+      repoKey: '/w/.git',
+      rows: [
+        for (final t in titles)
+          PlaceEntry(
+            title: t,
+            path: '/w/$t',
+            kind: PlaceKind.checkout,
+            status: AgentStatus.idle,
+            agentCount: 0,
+            rank: titles.indexOf(t),
+            repoKey: '/w/.git',
+          ),
+      ],
+    );
+    final picked = <String>[];
+    Widget list(List<String> titles) => _app(
+      PlaceList(groups: [order(titles)], selected: '', limit: 3, onPick: (p) => picked.add(p.path), onShowAll: () {}),
+    );
+
+    await tester.pumpWidget(list(['tab-sync', 'workspace-lists', 'Main checkout']));
+    // Two rows swap; the third stays where it was.
+    await tester.pumpWidget(list(['workspace-lists', 'tab-sync', 'Main checkout']));
+    await tester.tap(find.text('Main checkout'));
+    await tester.pump();
+    expect(picked, ['/w/Main checkout'], reason: 'a row that did not move keeps answering');
   });
 
   testWidgets('a row that just changed place takes no tap for the guard', (tester) async {
@@ -269,6 +307,5 @@ void main() {
     );
     expect(find.byType(PlaceRow), findsOneWidget);
     expect(find.byType(PlaceShowAllRow), findsNothing);
-    expect(find.text('1 place'), findsOneWidget, reason: 'with no Show all row, the header is the count');
   });
 }

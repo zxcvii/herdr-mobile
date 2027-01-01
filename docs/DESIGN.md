@@ -353,12 +353,19 @@ repo owns), a repo's name once in a header with its count, its checkouts on one
   status colour only when one needs the person; the chosen place rests on
   `accentWash` with a tick. A checkout herdr closed is dimmed in its glyph and
   stepped down in its words, carries the word `closed`, and its only action is
-  `Open`.
+  `Open` — which stays, dimmed, when it cannot be used. Its glyph announces
+  `Closed`, never `Idle`. At 320 dp x1.6 the count yields the room instead of
+  the place's name (it stays in the row's one announced sentence), because the
+  loudest row still has to say which place it is.
 
 The list sits inside a form, so it shows **two places** and a
 `Show all N places` row that opens the one `Open in` sheet — the same groups,
-the same order, a search over repo, folder and branch, `New worktree` per repo
-(a word here, a `＋` inline), the closed checkouts, and `Type a path instead`.
+the same order, a search over repo, folder and branch, a `＋` for a new
+worktree of a repo (one control on both surfaces: the words `New worktree` took
+most of a 320 dp header at 1.6 and cut the repo's own name), the closed
+checkouts, and `Type a path instead`. The section header carries no count: the
+capped list says it in `Show all N places`, and the uncapped one has one or two
+rows to count — beside `Open on this machine` it squeezed the label.
 A tap fills the folder field and starts nothing. Order answers "where was I":
 newest first, and inside a repo the place that needs you, then the primary
 checkout, then the linked ones.

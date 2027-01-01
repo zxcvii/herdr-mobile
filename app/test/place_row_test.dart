@@ -1,5 +1,6 @@
 // The row that names a place, and that a repo hangs its checkouts off.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/herdr_models.dart' show AgentStatus;
 import 'package:herdr_mobile/data/models/places_for_form.dart';
@@ -7,7 +8,9 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 import 'package:herdr_mobile/ui/features/create/place_list.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-Widget _app(Widget child, {double textScale = 1}) => MaterialApp(
+import 'support/shot.dart' show loadAppFonts;
+
+Widget _app(Widget child, {double textScale = 1, double width = 372}) => MaterialApp(
   theme: AppTheme.dark(),
   builder: (context, inner) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
@@ -16,7 +19,7 @@ Widget _app(Widget child, {double textScale = 1}) => MaterialApp(
   home: Scaffold(
     body: Align(
       alignment: Alignment.topLeft,
-      child: SizedBox(width: 372, child: child),
+      child: SizedBox(width: width, child: child),
     ),
   ),
 );
@@ -43,6 +46,10 @@ PlaceEntry _entry({
 );
 
 void main() {
+  // Real fonts: with the test's square placeholder every title is wider than
+  // the phone's, and a width assertion would prove nothing.
+  setUpAll(loadAppFonts);
+
   testWidgets('a row with one line still meets the 56 dp target', (tester) async {
     await tester.pumpWidget(_app(PlaceRow(place: _entry(branch: null, agents: 0), onPick: (_) {})));
     expect(tester.getSize(find.byType(PlaceRow)).height, greaterThanOrEqualTo(PlaceRow.minHeight));
@@ -115,25 +122,77 @@ void main() {
     expect(count.style?.color, ds.textMuted);
   });
 
-  testWidgets('at 1.6 text scale a long title wraps and the count stays whole', (tester) async {
+  testWidgets('on a 320 dp phone at 1.6 the place keeps its own name', (tester) async {
+    // A real 320 dp phone, and the form card's inner width on it (320 - 2*16).
+    tester.view
+      ..physicalSize = const Size(320, 640) * 2
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       _app(
         PlaceRow(
-          place: _entry(title: 'workspace-list-rail-and-the-long-name-of-it', agents: 2, status: AgentStatus.blocked),
+          place: _entry(title: 'workspace-lists', agents: 2, status: AgentStatus.blocked),
           onPick: (_) {},
         ),
+        width: 288,
         textScale: 1.6,
       ),
     );
     expect(tester.takeException(), isNull, reason: 'no overflow at the largest scale');
-    expect(find.text('2 agents'), findsOneWidget);
+    final title = tester.renderObject<RenderParagraph>(find.text('workspace-lists'));
+    expect(title.didExceedMaxLines, isFalse, reason: 'the loudest row must still say which place it is');
+    // The count yields the room, and stays in the row's one announced sentence.
+    expect(find.text('2 agents'), findsNothing);
+    expect(tester.getSemantics(find.byType(PlaceRow)).label, contains('2 agents'));
   });
 
-  test('a custom horizontal inset moves the text, not the divider indent', () {
-    // The form's card inset is 16 and the screen's is 20: the text follows the
-    // row, the divider a caller draws stays on the screen's grid.
-    expect(ListRow.textIndent(), Gap.gutter + 32 + Gap.md);
-    expect(const ListRow(title: 'x', horizontalInset: 16, leading: SizedBox()).horizontalInset, 16);
+  testWidgets('a row announces the status, the place, its branch and its count', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        PlaceRow(
+          place: _entry(agents: 2, status: AgentStatus.blocked),
+          onPick: (_) {},
+        ),
+      ),
+    );
+    final label = tester.getSemantics(find.byType(PressRow)).label;
+    expect(label, contains('Needs you'), reason: 'needs you is the first fact');
+    expect(label, contains('tab-sync'));
+    expect(label, contains('feat/tab-sync'), reason: 'the branch is what tells twins apart');
+    expect(label, contains('2 agents'));
+  });
+
+  testWidgets('a closed row says closed, never idle', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        PlaceRow(
+          place: _entry(title: 'audit-loop', closed: true),
+          onPick: (_) {},
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    final label = tester.getSemantics(find.byType(PressRow)).label;
+    expect(label, contains('Closed'));
+    expect(label, isNot(contains('Idle')), reason: 'a closed checkout is not an idle open one');
+  });
+
+  testWidgets('an unavailable Open keeps its word, dimmed', (tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      _app(
+        PlaceRow(
+          place: _entry(title: 'audit-loop', closed: true),
+          onPick: (_) {},
+          onOpen: (p) => opened.add(p.path),
+          openEnabled: false,
+        ),
+      ),
+    );
+    expect(find.text('Open'), findsOneWidget, reason: 'a word that vanishes reads as a row with nothing to offer');
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(opened, isEmpty);
   });
 
   testWidgets('a row in a card starts where the fields above it do', (tester) async {

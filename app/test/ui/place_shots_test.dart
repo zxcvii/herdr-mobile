@@ -185,14 +185,13 @@ void main() {
     // A connection per test is left to the process's end: they are fakes.
   });
 
-  Widget scaled(Widget child, double scale) => scale == 1
-      ? child
-      : Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
-            child: child,
-          ),
-        );
+  // The scale belongs to the whole test view: a sheet is pushed as a route and
+  // keeps the root MediaQuery, so wrapping the home widget alone left it at 1.0.
+  void scaleOf(WidgetTester tester, double scale) {
+    if (scale == 1) return;
+    tester.platformDispatcher.textScaleFactorTestValue = scale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
 
   Future<void> inline(
     WidgetTester tester,
@@ -202,41 +201,39 @@ void main() {
     String? stale,
   }) async {
     final (machine, _) = _live();
+    scaleOf(tester, textScale);
     await shoot(
       tester,
-      scaled(
-        Scaffold(
-          backgroundColor: brightness == Brightness.dark ? const Color(0xFF0D0E10) : const Color(0xFFFBFBFA),
-          body: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.lg, 60, Gap.lg, 0),
-              child: SizedBox(
-                width: 372,
-                // Built from the machine at every frame, the way the form does:
-                // the branch lines and the closed checkout arrive after the
-                // first read, and the shot has to show the settled list.
-                child: ListenableBuilder(
-                  listenable: machine,
-                  builder: (context, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      PlaceList(
-                        groups: placesForForm(machine.snapshot, branchOf: machine.branchOf),
-                        selected: _selected,
-                        staleLine: stale,
-                        onPick: (_) {},
-                        onNewWorktree: (_) {},
-                        onShowAll: () {},
-                      ),
-                    ],
-                  ),
+      Scaffold(
+        backgroundColor: brightness == Brightness.dark ? const Color(0xFF0D0E10) : const Color(0xFFFBFBFA),
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.lg, 60, Gap.lg, 0),
+            child: SizedBox(
+              width: 372,
+              // Built from the machine at every frame, the way the form does:
+              // the branch lines and the closed checkout arrive after the
+              // first read, and the shot has to show the settled list.
+              child: ListenableBuilder(
+                listenable: machine,
+                builder: (context, _) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PlaceList(
+                      groups: placesForForm(machine.snapshot, branchOf: machine.branchOf),
+                      selected: _selected,
+                      staleLine: stale,
+                      onPick: (_) {},
+                      onNewWorktree: (_) {},
+                      onShowAll: () {},
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
-        textScale,
       ),
       '$out/inline-${brightness.name}-${size.width.toInt()}-x$textScale${stale == null ? '' : '-offline'}.png',
       brightness: brightness,
@@ -263,26 +260,24 @@ void main() {
     bool scrollToClosed = false,
   }) async {
     final (machine, _) = _live();
+    scaleOf(tester, textScale);
     await shoot(
       tester,
-      scaled(
-        Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => openPlaceSheet(
-                context,
-                machine: machine,
-                groups: () => placesForForm(machine.snapshot, branchOf: machine.branchOf),
-                selected: _selected,
-                onPick: (_) {},
-                onNewWorktree: (_) {},
-                onTypePath: () {},
-              ),
-              child: const Text('open'),
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openPlaceSheet(
+              context,
+              machine: machine,
+              groups: () => placesForForm(machine.snapshot, branchOf: machine.branchOf),
+              selected: _selected,
+              onPick: (_) {},
+              onNewWorktree: (_) {},
+              onTypePath: () {},
             ),
+            child: const Text('open'),
           ),
         ),
-        textScale,
       ),
       scrollToClosed
           ? '$out/sheet-closed-${brightness.name}-${size.width.toInt()}-x$textScale.png'

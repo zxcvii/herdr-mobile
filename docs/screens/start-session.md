@@ -41,14 +41,16 @@ Full rules: `docs/DESIGN.md`, "The place list". What the form does with it:
 
 - **Two places, then `Show all N places`.** The form's height is what the
   Start bar and the keyboard compete for, so the list never grows past two
-  rows. The count is the sheet's count.
+  rows, and the sheet's own total is that same number (a closed checkout is
+  counted by its repo's header, not by the machine total).
 - **A tap fills the Folder field** with the checkout's path, runs the
   checkout lookup at once (not after the typing pause: the person did not
   type), and closes the sheet when the tap came from there.
-- **`New worktree` on a repo's header** fills the folder with that repo's main
-  checkout and marks the form to choose `NewWorktree` as soon as the folder's
-  checkouts land, so the Branch field is already there. The header's `＋`
-  inline and the word in the sheet are the same action.
+- **`New worktree` on a repo's header** (the `＋`, the same control inline and
+  in the sheet) fills the folder with that repo's main checkout — taken from
+  the repo, not from whatever row a search or the cap left on screen — and
+  marks the form to choose `NewWorktree` as soon as the folder's checkouts
+  land, so the Branch field is already there.
 - **A closed checkout** (one herdr reported closed, and only when a main
   checkout exists to open it from) is dimmed with the word `closed` and an
   `Open` action. `Open` calls `worktree.open` with `focus: false` — the

@@ -213,7 +213,9 @@ class _PlaceSheetState extends State<_PlaceSheet> {
     // The header says how many checkouts a repo has, not how many matched.
     final counts = {for (final g in withClosed) '${g.repoKey}|${g.label}': g.rows.length};
     final groups = _visible(withClosed);
-    final total = withClosed.fold<int>(0, (n, g) => n + g.rows.length);
+    // The same number the form's `Show all N places` gave: a closed checkout
+    // is counted by its repo header (herdr's own count), not by this total.
+    final total = withClosed.fold<int>(0, (n, g) => n + g.rows.where((r) => !r.closed).length);
     return SheetScaffold(
       title: 'Open in',
       kind: SheetKind.list,
@@ -276,12 +278,14 @@ class _PlaceSheetState extends State<_PlaceSheet> {
                     group: group,
                     count: counts['${group.repoKey}|${group.label}'] ?? group.rows.length,
                     inset: Gap.gutter,
-                    sheet: true,
                     rail: group.isRepo,
                     selected: widget.selected,
                     onPick: _choose,
                     onNewWorktree: _newWorktree,
-                    onOpen: machine.isLive && _opening == null ? _open : null,
+                    // The word stays when the action cannot be used (offline, or
+                    // an open already on its way): dimmed, never gone.
+                    onOpen: _open,
+                    openEnabled: machine.isLive && _opening == null,
                   ),
                 ],
                 const SizedBox(height: Gap.md),

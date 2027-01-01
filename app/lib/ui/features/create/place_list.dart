@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -8,6 +6,7 @@ import '../../../data/models/places_for_form.dart';
 import '../../../data/words/plural.dart';
 
 import 'package:herdr_mobile/ui/core/kit.dart';
+import 'package:herdr_mobile/ui/support/tap_guard.dart' show SettleGate;
 
 /// One place as a row: a checkout of a repo, or a folder on its own.
 ///
@@ -23,6 +22,7 @@ class PlaceRow extends StatelessWidget {
     this.onOpen,
     this.inset = formInset,
     this.deaf = false,
+    this.openEnabled = true,
   });
 
   final PlaceEntry place;
@@ -47,6 +47,11 @@ class PlaceRow extends StatelessWidget {
   /// the thumb and takes a tap).
   final bool deaf;
 
+  /// Whether the `Open` of a closed checkout may be used now (offline and a
+  /// running open say no): the word stays, dimmed, so the row never reads as
+  /// one with nothing to offer.
+  final bool openEnabled;
+
   /// A form card's inner inset: the fields above say where their text starts,
   /// so a row does not start anywhere else.
   static const formInset = Gap.lg;
@@ -59,32 +64,54 @@ class PlaceRow extends StatelessWidget {
     final ds = context.ds;
     final closed = place.closed;
     final count = place.countLabel;
+    // At the worst width and scale (320 dp, 1.6) the count is what would push
+    // the place's own name off the row; the shape still says needs-you, and the
+    // count stays in the row's one announced sentence.
+    final narrow = MediaQuery.sizeOf(context).width < 360;
+    final big = MediaQuery.textScalerOf(context).scale(Type.row.fontSize!) > Type.row.fontSize! * 1.3;
+    final showCount = count.isNotEmpty && !(narrow && big);
     final trailing = <Widget>[
-      if (count.isNotEmpty)
+      if (count.isNotEmpty && !showCount) Semantics(label: count, child: const SizedBox.shrink()),
+      if (showCount)
         Text(
           count,
           style: Type.label.copyWith(color: place.needsYou ? ds.blockedText : ds.textMuted, fontFeatures: Type.tabular),
         ),
       if (closed) Text('closed', style: Type.label.copyWith(color: ds.textMuted)),
-      if (closed && onOpen != null && !deaf)
-        TextAction(label: 'Open', semanticLabel: 'Open ${place.title}', onTap: () => onOpen!(place)),
+      if (closed && onOpen != null)
+        // The guard takes no tap, but a word that vanishes and comes back is
+        // chrome flicker: it stays, dimmed, and answers again after the guard.
+        TextAction(
+          label: 'Open',
+          semanticLabel: 'Open ${place.title}',
+          enabled: openEnabled && !deaf,
+          onTap: () => onOpen!(place),
+        ),
       if (selected && !closed) Icon(LucideIcons.check, size: IconSize.row, color: ds.accentText),
     ];
     // A checkout herdr closed is dimmed in its shape and stepped down in its
     // words, never faded as a whole row (its words still have to be read).
     return ListRow(
       title: place.title,
-      leading: StatusGlyph(status: closed ? AgentStatus.idle : place.status, size: IconSize.lead, dim: closed),
+      leading: closed
+          ? Semantics(
+              label: 'Closed',
+              excludeSemantics: true,
+              child: StatusGlyph(status: AgentStatus.idle, size: IconSize.lead, dim: true),
+            )
+          : StatusGlyph(status: place.status, size: IconSize.lead),
       subtitle: place.secondLine,
       subtitleStyle: Mono.small,
       subtitleColor: ds.textMuted,
       trailing: trailing.isEmpty ? null : Row(mainAxisSize: MainAxisSize.min, children: spaced(trailing)),
       horizontalInset: inset,
       selected: selected && !closed,
-      dim: closed,
+      // Deaf rows are stepped down as well as inert: the app's other guards dim
+      // what cannot be answered, and a row that stops answering silently reads
+      // as a broken row.
+      dim: closed || deaf,
       onTap: (closed || deaf) ? null : () => onPick(place),
       padding: const EdgeInsets.symmetric(vertical: Gap.md),
-      semanticLabel: place.countLabel.isEmpty ? null : '${place.title}, ${place.countLabel}',
     );
   }
 }
@@ -120,25 +147,28 @@ class PlaceGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: inset, end: inset, top: Gap.sm, bottom: Gap.hair),
-      child: Row(
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Type.labelStrong.copyWith(color: ds.textSecondary),
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(start: inset, end: inset, top: Gap.sm, bottom: Gap.hair),
+        child: Row(
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Type.labelStrong.copyWith(color: ds.textSecondary),
+              ),
             ),
-          ),
-          const SizedBox(width: Gap.sm),
-          Text(
-            '· $count',
-            style: Type.label.copyWith(color: ds.textMuted, fontFeatures: Type.tabular),
-          ),
-          if (trailing case final t?) ...[const SizedBox(width: Gap.sm), t],
-        ],
+            const SizedBox(width: Gap.sm),
+            Text(
+              '· $count',
+              style: Type.label.copyWith(color: ds.textMuted, fontFeatures: Type.tabular),
+            ),
+            if (trailing case final t?) ...[const SizedBox(width: Gap.sm), t],
+          ],
+        ),
       ),
     );
   }
@@ -157,9 +187,9 @@ class PlaceGroupView extends StatelessWidget {
     this.onNewWorktree,
     this.inset = PlaceRow.formInset,
     this.rail = true,
-    this.sheet = false,
     this.count,
-    this.deaf = false,
+    this.deafPaths = const {},
+    this.openEnabled = true,
   });
 
   final PlaceGroup group;
@@ -170,12 +200,13 @@ class PlaceGroupView extends StatelessWidget {
   /// a header says what the repo holds, not what matched.
   final int? count;
 
-  /// Whether this view is the sheet's: the new-worktree action is then a word,
-  /// because a sheet is where the person is choosing deliberately.
-  final bool sheet;
+  /// The paths that changed place a moment ago: only those take no tap, so a
+  /// reorder the person cannot even see never deadens the rows on screen.
+  final Set<String> deafPaths;
 
-  /// Rows that just changed place take no tap for [Dwell.tapGuard].
-  final bool deaf;
+  /// Whether a closed checkout's `Open` may be used (offline and a running
+  /// open say no): the word stays, dimmed.
+  final bool openEnabled;
 
   /// Opens a closed checkout of this group.
   final ValueChanged<PlaceEntry>? onOpen;
@@ -201,7 +232,8 @@ class PlaceGroupView extends StatelessWidget {
           onPick: onPick,
           onOpen: onOpen,
           inset: inset,
-          deaf: deaf,
+          deaf: deafPaths.contains(place.path),
+          openEnabled: openEnabled,
         ),
       ],
     ];
@@ -214,19 +246,15 @@ class PlaceGroupView extends StatelessWidget {
       count: count ?? group.rows.length,
       inset: inset,
       trailing: group.isRepo && newWorktree != null && primary != null
-          ? sheet
-                ? TextAction(
-                    label: 'New worktree',
-                    onTap: () => newWorktree(primary),
-                    semanticLabel: 'New worktree in ${group.label}',
-                  )
-                : CircleButton(
-                    icon: LucideIcons.plus,
-                    tooltip: 'New worktree in ${group.label}',
-                    filled: false,
-                    size: CircleButton.compact,
-                    onPressed: () => newWorktree(primary),
-                  )
+          // One control on both surfaces: the word `New worktree` took 141 dp
+          // of a 320 dp x1.6 sheet header and cut the repo's own name.
+          ? CircleButton(
+              icon: LucideIcons.plus,
+              tooltip: 'New worktree in ${group.label}',
+              filled: false,
+              size: CircleButton.compact,
+              onPressed: () => newWorktree(primary),
+            )
           : null,
     );
     if (!rail) {
@@ -293,13 +321,18 @@ class PlaceList extends StatefulWidget {
 
 class _PlaceListState extends State<PlaceList> {
   final Map<String, int> _order = {};
-  Timer? _guard;
-  bool _deaf = false;
+  final SettleGate _gate = SettleGate();
+  Set<String> _moved = const {};
 
   @override
   void initState() {
     super.initState();
+    _gate.addListener(_onGate);
     _note(widget.groups);
+  }
+
+  void _onGate() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -313,23 +346,25 @@ class _PlaceListState extends State<PlaceList> {
   /// was here must not land on the one that moved up.
   void _note(List<PlaceGroup> groups) {
     final next = {for (final (i, p) in PlaceList.placesOf(groups).indexed) p.path: i};
-    final moved = next.entries.any((e) => _order[e.key] != null && _order[e.key] != e.value);
+    final moved = {
+      for (final e in next.entries)
+        if (_order[e.key] != null && _order[e.key] != e.value) e.key,
+    };
     _order
       ..clear()
       ..addAll(next);
-    if (!moved) return;
-    _deaf = true;
-    _guard?.cancel();
-    _guard = Timer(Dwell.tapGuard, () {
-      if (mounted) setState(() => _deaf = false);
-    });
+    if (moved.isEmpty) return;
+    _moved = moved;
+    _gate.arm();
   }
 
   @override
   void dispose() {
-    _guard?.cancel();
+    _gate.dispose();
     super.dispose();
   }
+
+  Set<String> get _deafPaths => _gate.closed ? _moved : const {};
 
   @override
   Widget build(BuildContext context) {
@@ -361,12 +396,10 @@ class _PlaceListState extends State<PlaceList> {
                   style: Type.label.copyWith(color: ds.textSecondary),
                 ),
               ),
-              // Said once: when the list is capped, `Show all N places` is the
-              // count, and repeating it here squeezed the label at 1.6 scale.
-              if (all.length <= widget.limit) ...[
-                const SizedBox(width: Gap.sm),
-                Text(countOf(all.length, 'place'), style: Type.label.copyWith(color: ds.textMuted)),
-              ],
+
+              // No count here: capped, `Show all N places` says it; uncapped,
+              // there are one or two rows to count. Beside the label it
+              // squeezed `Open on this machine` at 320 dp x1.6.
             ],
           ),
         ),
@@ -387,7 +420,8 @@ class _PlaceListState extends State<PlaceList> {
             onOpen: widget.onOpen,
             onNewWorktree: widget.onNewWorktree,
             rail: group.isRepo,
-            deaf: _deaf,
+            deafPaths: _deafPaths,
+            openEnabled: widget.onOpen != null,
           ),
         ],
         if (all.length > widget.limit) PlaceShowAllRow(count: all.length, onTap: widget.onShowAll),
