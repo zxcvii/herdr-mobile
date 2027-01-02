@@ -128,7 +128,8 @@ List<Widget> spaced(List<Widget> parts) => [
   for (final (i, w) in parts.indexed) ...[if (i > 0) const SizedBox(width: Gap.sm), w],
 ];
 
-/// The header over a run of places: a repo's name and its count, then either
+/// The header over a run of places: a repo's — or a folder's — name once, its
+/// count where there is one to give, then either
 /// a `＋` (into a card, where a word would compete with the form) or the word
 /// `New worktree` (in the sheet, where the person is choosing deliberately).
 ///
@@ -144,7 +145,12 @@ class PlaceGroupHeader extends StatelessWidget {
   });
 
   final String label;
-  final int count;
+
+  /// How many checkouts the repo has. Null for a place with none to count (a
+  /// folder no repo owns): a `· 1` over a single row says nothing, and `· 0`
+  /// would be a count of something that does not exist.
+  final int? count;
+
   final double inset;
 
   /// A repo's `＋` or `New worktree`; null for a section's header.
@@ -167,11 +173,13 @@ class PlaceGroupHeader extends StatelessWidget {
                 style: Type.labelStrong.copyWith(color: ds.textSecondary),
               ),
             ),
-            const SizedBox(width: Gap.sm),
-            Text(
-              '· $count',
-              style: Type.label.copyWith(color: ds.textMuted, fontFeatures: Type.tabular),
-            ),
+            if (count case final n?) ...[
+              const SizedBox(width: Gap.sm),
+              Text(
+                '· $n',
+                style: Type.label.copyWith(color: ds.textMuted, fontFeatures: Type.tabular),
+              ),
+            ],
             if (trailing case final t?) ...[const SizedBox(width: Gap.sm), t],
           ],
         ),
@@ -181,8 +189,8 @@ class PlaceGroupHeader extends StatelessWidget {
 }
 
 /// A group of places: its header, then its rows behind one hairline rail so a
-/// repo reads as one thing without a card. A section without a rail (the
-/// places that have no repo) is the same widget with [rail] false.
+/// repo reads as one thing without a card. A folder no repo owns is a group of
+/// one with [rail] false and no `＋`: it has nothing hanging off it.
 class PlaceGroupView extends StatelessWidget {
   const PlaceGroupView({
     super.key,
@@ -249,7 +257,9 @@ class PlaceGroupView extends StatelessWidget {
     final primary = group.mainCheckout;
     final header = PlaceGroupHeader(
       label: group.label,
-      count: count ?? group.rows.length,
+      // A folder no repo owns has no checkouts to count; herdr closed none of
+      // its one row either.
+      count: group.isRepo ? (count ?? group.rows.length) : null,
       inset: inset,
       trailing: group.isRepo && newWorktree != null && primary != null
           // One control on both surfaces: the word `New worktree` took 141 dp

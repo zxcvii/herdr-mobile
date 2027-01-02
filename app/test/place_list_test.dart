@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/herdr_models.dart' show AgentStatus, Snapshot;
 import 'package:herdr_mobile/data/models/places_for_form.dart';
 import 'package:herdr_mobile/ui/core/kit.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:herdr_mobile/ui/features/create/place_list.dart';
 
 import 'support/worktree_fixtures.dart';
@@ -106,18 +107,26 @@ void main() {
     expect(find.text('· 4'), findsOneWidget, reason: 'the repo has four checkouts, though the cap shows two');
   });
 
-  testWidgets('folders no repo owns sit under a header that says Folders', (tester) async {
-    // `Other folders` read as `everything we could not classify`: the section
-    // holds one kind of place, a folder with no `.git`.
+  testWidgets('a folder no repo owns is a group of one, with no count and no plus', (tester) async {
+    // The header names the place, the row says what kind of place it is, and
+    // there is no checkout to count: the shape matches a repo, minus what a
+    // repo can offer.
     final groups = placesForForm(_machine());
-    final folders = groups.firstWhere((g) => g.label == 'Folders');
-    expect([for (final r in folders.rows) r.kind], everyElement(PlaceKind.folder));
+    final folder = groups.firstWhere((g) => g.repoKey == null && g.rows.every((r) => r.kind == PlaceKind.folder));
+    expect(folder.repoKey, isNull);
 
     await tester.pumpWidget(
-      _app(PlaceGroupView(group: folders, selected: '', rail: false, onPick: (_) {}), width: 288, textScale: 1.6),
+      _app(
+        PlaceGroupView(group: folder, selected: '', rail: false, onPick: (_) {}, onNewWorktree: (_) {}),
+        width: 288,
+        textScale: 1.6,
+      ),
     );
-    expect(find.text('Folders'), findsOneWidget);
-    expect(tester.renderObject<RenderParagraph>(find.text('Folders')).didExceedMaxLines, isFalse);
+    expect(find.text(folder.label), findsOneWidget, reason: 'the header is the folder name');
+    expect(tester.renderObject<RenderParagraph>(find.text(folder.label)).didExceedMaxLines, isFalse);
+    expect(find.text('No checkout'), findsOneWidget);
+    expect(find.textContaining('· '), findsNothing, reason: 'a folder has no checkouts to count');
+    expect(find.byIcon(LucideIcons.plus), findsNothing, reason: 'a folder with no .git has no worktree to start');
   });
 
   testWidgets('a tap on Show all asks for the sheet, and a tap on a place fills the folder', (tester) async {

@@ -80,8 +80,8 @@ class PlaceEntry {
   bool get needsYou => status == AgentStatus.blocked;
 }
 
-/// A run of rows under one header: a repo's checkouts, or the places that have
-/// no repo header of their own.
+/// A run of rows under one header: a repo's checkouts, or the folder no repo
+/// owns (a group of one whose row says `No checkout`).
 @immutable
 class PlaceGroup {
   const PlaceGroup({required this.label, required this.rows, this.repoKey, this.mainCheckout});
@@ -91,7 +91,7 @@ class PlaceGroup {
   /// `New worktree` must still start from the repo.
   final String? mainCheckout;
 
-  /// The repo's name, or the section's (`Folders`).
+  /// The repo's name, or a folder's own name when no repo owns it.
   final String label;
 
   final List<PlaceEntry> rows;
@@ -244,23 +244,30 @@ List<PlaceGroup> placesForForm(
         }(),
   ];
 
-  final folderRows = <PlaceEntry>[
+  // A folder no repo owns is a group too, headed by its own name: the header
+  // names the place and the row says what kind of place it is, the same shape
+  // as a repo whose row says `Main checkout`. Its row says `No checkout` —
+  // there is no repo, so the phrase says what is true here rather than
+  // borrowing the words of a repo's own checkout. No `＋` is offered on it: a
+  // folder with no `.git` has no worktree to start.
+  final folderGroups = <PlaceGroup>[
     for (final path in plainPaths)
-      PlaceEntry(
-        title: folderNameOf(path),
-        path: path,
-        kind: PlaceKind.folder,
-        status: rollups[path]?.status ?? AgentStatus.idle,
-        agentCount: rollups[path]?.count ?? 0,
-        rank: rankOf(path),
+      PlaceGroup(
+        label: folderNameOf(path),
+        rows: [
+          PlaceEntry(
+            title: 'No checkout',
+            path: path,
+            kind: PlaceKind.folder,
+            status: rollups[path]?.status ?? AgentStatus.idle,
+            agentCount: rollups[path]?.count ?? 0,
+            rank: rankOf(path),
+          ),
+        ],
       ),
-  ]..sort(_byRank);
-
-  final groups = <PlaceGroup>[
-    ...repoGroups,
-    ...singleGroups,
-    if (folderRows.isNotEmpty) PlaceGroup(label: 'Folders', rows: folderRows),
   ];
+
+  final groups = <PlaceGroup>[...repoGroups, ...singleGroups, ...folderGroups];
   // Which group is alive comes before which was touched last: a supervisor
   // opens this form to work where something is running, and the two rows the
   // form shows must not be spent on folders nobody is in. Then the group whose
@@ -316,9 +323,6 @@ int _insideRepo(PlaceEntry a, PlaceEntry b) {
   if (a.isLinked != b.isLinked) return a.isLinked ? 1 : -1;
   return a.rank.compareTo(b.rank);
 }
-
-int _byRank(PlaceEntry a, PlaceEntry b) =>
-    a.rank.compareTo(b.rank) != 0 ? a.rank.compareTo(b.rank) : a.title.compareTo(b.title);
 
 /// The longest of [folders] that is [cwd] or a parent of it at a `/` boundary.
 String? _plainFolderOf(String cwd, List<String> folders) {

@@ -60,7 +60,9 @@ void main() {
 
       final groups = placesForForm(snapshot, repoFacts: facts);
       expect(groups.first.label, 'herdr-mobile', reason: 'the two rows are spent where work is happening');
-      expect(groups.last.label, 'Folders');
+      // The folder nobody is in keeps its own group, with no checkout to show.
+      expect(groups.last.label, 'old');
+      expect(groups.last.rows.single.title, 'No checkout');
     });
 
     test('the files group the checkouts into their repo', () {
@@ -175,20 +177,20 @@ void main() {
       expect(groups.last.mainCheckout, '/home/u/workspace/hb9-wf');
     });
 
-    test('a folder no repo owns is a place under Folders', () {
+    test('a folder no repo owns is its own group, and its row says No checkout', () {
       final snapshot = snapshotOf(
         workspaces: [wireWorkspace('w1', worktree: primaryAt(primary), label: 'herdr-mobile')],
         panes: [wirePaneIn('p1', 'w1', 'w1:t1', cwd: notes, agent: 'omp')],
       );
       final groups = placesForForm(snapshot);
 
-      // Newest first: a pane was in this folder a moment ago, so its section is
-      // the first group here.
-      final folders = groups.firstWhere((g) => g.label == 'Folders');
-      expect(folders.label, 'Folders');
-      expect(folders.repoKey, isNull);
-      expect([for (final r in folders.rows) r.title], ['notes']);
+      // Newest first: a pane was in this folder a moment ago, so its group is
+      // the first one here.
+      final folders = groups.firstWhere((g) => g.label == 'notes');
+      expect(folders.label, 'notes', reason: 'the header names the place');
+      expect(folders.repoKey, isNull, reason: 'no repo owns it, so no `+` is offered');
       expect(folders.rows.single.kind, PlaceKind.folder);
+      expect(folders.rows.single.title, 'No checkout', reason: 'there is no checkout here to call Main');
       expect(folders.rows.single.secondLine, '…/u/notes', reason: 'two `notes` folders are otherwise one row');
     });
 

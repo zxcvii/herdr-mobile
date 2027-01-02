@@ -324,6 +324,42 @@ void main() {
     machine.dispose();
   }
 
+  /// The sheet of the ordinary machine: repo groups of one and a folder no repo
+  /// owns, which the form's two-row cap never shows.
+  Future<void> sheetSingles(WidgetTester tester, Brightness brightness, Size size, {double textScale = 1}) async {
+    final (machine, _) = _liveSingles();
+    scaleOf(tester, textScale);
+    await shoot(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openPlaceSheet(
+              context,
+              machine: machine,
+              groups: () => placesForForm(machine.snapshot, branchOf: machine.branchOf),
+              selected: _herdr,
+              onPick: (_) {},
+              onNewWorktree: (_) {},
+              onTypePath: () {},
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+      '$out/sheet-singles-${brightness.name}-${size.width.toInt()}-x$textScale.png',
+      brightness: brightness,
+      size: size,
+      pump: (tester) async {
+        await tester.tap(find.text('open'));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      },
+    );
+    machine.dispose();
+  }
+
   Future<void> sheet(
     WidgetTester tester,
     Brightness brightness,
@@ -384,6 +420,12 @@ void main() {
       });
     }
   }
+  for (final brightness in Brightness.values) {
+    testWidgets('sheet singles ${brightness.name} 412', (tester) async {
+      await sheetSingles(tester, brightness, phone);
+    });
+  }
+
   testWidgets('sheet dark 412 scrolled to the closed checkout', (tester) async {
     await sheet(tester, Brightness.dark, phone, scrollToClosed: true);
   });

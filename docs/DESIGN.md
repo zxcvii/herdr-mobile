@@ -336,11 +336,12 @@ change. Status: **stable** = a catalog entry, a semantics test and this row.
 | `DrawCheck`, `BrandMark` | `draw_check.dart`, `brand_mark.dart` | the two rare drawn moments | |
 
 **The place list.** One row per place (a herdr space's checkout, or a folder no
-repo owns — those sit under the section header `Folders`, since a folder with no
-`.git` has no repo to be grouped under), **one group per repo** — its own checkout and the worktrees beside
-it, in a header with its count on one 1 dp rail, even when the repo has only
-that one checkout (then the row reads `Main checkout`, the same shape as a repo
-with five) — and two rules that carry the design:
+repo owns), **one group per place** — a repo's own checkout and the worktrees
+beside it in a header with its count on one 1 dp rail, even when the repo has
+only that one checkout (then the row reads `Main checkout`), and a folder no
+repo owns as a group of one with no rail, no count and no `＋`, its row reading
+`No checkout` (there is no repo, so it cannot borrow a repo's words) — and two
+rules that carry the design:
 
 - **Name what differs.** The title is the folder, or `Main checkout` for the
   repo's primary checkout (`PlaceIndex` + the same rule the machine screen
