@@ -120,7 +120,10 @@ class ListRow extends StatelessWidget {
     this.titleMaxLines = 2,
     this.subtitleMaxLines = 1,
     this.subtitleColor,
+    this.subtitleStyle,
     this.padding = const EdgeInsets.symmetric(vertical: Gap.md),
+    this.horizontalInset = Gap.gutter,
+    this.selected = false,
     this.semanticLabel,
   });
 
@@ -154,6 +157,20 @@ class ListRow extends StatelessWidget {
 
   /// The line under the title in a colour of its own: a failure in red.
   final Color? subtitleColor;
+
+  /// The line under the title in a face of its own: a branch is code, so it
+  /// is drawn in [Mono.small] one step below the title.
+  final TextStyle? subtitleStyle;
+
+  /// Where the text starts and ends. [Gap.gutter] on a screen; a row inside a
+  /// card (a form's 16 dp padding) passes 16 so it lines up with the fields
+  /// above it. The divider a caller draws keeps [textIndent], which is the
+  /// screen's inset whatever this row uses.
+  final double horizontalInset;
+
+  /// The row rests on [Ds.accentWash]: the chosen thing in a list of equals
+  /// (rather than a checkmark beside a plain row).
+  final bool selected;
   final EdgeInsetsGeometry padding;
   final String? semanticLabel;
 
@@ -188,7 +205,9 @@ class ListRow extends StatelessWidget {
               subtitle!,
               maxLines: subtitleMaxLines,
               overflow: TextOverflow.ellipsis,
-              style: Type.secondary.copyWith(color: dim ? ds.textMuted : subtitleColor ?? ds.textSecondary),
+              style: (subtitleStyle ?? Type.secondary).copyWith(
+                color: dim ? ds.textMuted : subtitleColor ?? ds.textSecondary,
+              ),
             ),
           ),
         if (subtitle2 != null && subtitle2!.isNotEmpty)
@@ -208,7 +227,8 @@ class ListRow extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       semanticLabel: semanticLabel,
-      padding: const EdgeInsets.symmetric(horizontal: Gap.gutter - PressRow.inset).add(padding),
+      selected: selected,
+      padding: EdgeInsets.symmetric(horizontal: horizontalInset - PressRow.inset).add(padding),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [

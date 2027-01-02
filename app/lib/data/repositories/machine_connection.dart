@@ -7,12 +7,14 @@ import '../host/herdr_control.dart';
 import '../models/herdr_models.dart';
 import '../models/machine_profile.dart';
 import '../models/places.dart';
+import '../models/repo_facts.dart';
 import '../models/status_time.dart';
 import '../models/worktrees.dart';
 import '../services/aligned_ticker.dart';
 import '../services/auth_notice.dart';
 import '../services/herdr_api.dart';
 import '../services/herdr_transport.dart';
+import '../services/repo_probe.dart';
 import '../services/remote_files.dart';
 import '../services/snapshot_cache.dart';
 import '../words/error_words.dart';
@@ -260,15 +262,28 @@ class MachineConnection extends ChangeNotifier {
   /// Where the snapshot's folders live (repo and checkout). Rebuilt only when
   /// the shown snapshot is a new one, since every where-line asks.
   PlaceIndex get places {
-    if (!identical(_snapshot, _placesFor)) {
-      _places = PlaceIndex.of(_snapshot);
+    if (!identical(_snapshot, _placesFor) || _repoFactsVersion != _placesFactsVersion) {
+      _places = PlaceIndex.of(_snapshot, repoFacts: _repoFacts);
       _placesFor = _snapshot;
+      _placesFactsVersion = _repoFactsVersion;
     }
     return _places!;
   }
 
   PlaceIndex? _places;
   Snapshot? _placesFor;
+  int _placesFactsVersion = -1;
+
+  /// What the machine's own `.git` files say about each checkout, read once per
+  /// connection for the folders herdr has open ([probeRepos]). herdr-core sends
+  /// `worktree: null` for every workspace, so this is where a repo and its
+  /// worktrees come from: without it one repo's four checkouts are four
+  /// unrelated folders.
+  Map<String, RepoFacts> get repoFacts => _repoFacts;
+  Map<String, RepoFacts> _repoFacts = const {};
+  int _repoFactsVersion = 0;
+  bool _probing = false;
+  final Set<String> _probed = {};
 
   final Map<String, String> _branches = {};
 
@@ -276,6 +291,49 @@ class MachineConnection extends ChangeNotifier {
   /// `noteBranches`). Null while unknown or for a detached checkout: herdr's
   /// snapshot carries no branch, so it is decoration read on demand.
   String? branchOf(String checkoutPath) => _branches[checkoutPath];
+
+  /// Reads what the machine's `.git` files say about the folders herdr has
+  /// open, once per folder (and again when a new folder appears): repo, branch,
+  /// and whether the checkout is a linked worktree. Costs one stat and two
+  /// small reads per folder, on the connection that is already open; nothing is
+  /// read twice and nothing is polled.
+  Future<void> probeRepos() async {
+    if (_probing || !isLive || !api.files.supported) return;
+    final cwds = {
+      for (final p in _snapshot.panes)
+        if (p.cwd case final c? when c.startsWith('/')) c,
+    };
+    if (cwds.isEmpty || cwds.every(_probed.contains)) return;
+    _probing = true;
+    try {
+      final read = await readRepoFacts(RemoteRepoRead(api.files), cwds);
+      var changed = false;
+      final merged = {..._repoFacts};
+      for (final f in read.values) {
+        _probed.add(f.path);
+        // Keyed by the checkout, not by the repo: the map answers "which repo
+        // is this folder in", and one repo has several folders.
+        if (merged[f.path] == f) continue;
+        merged[f.path] = f;
+        changed = true;
+        if (f.branch case final b?) _branches[f.path] = b;
+      }
+      for (final c in cwds) {
+        _probed.add(c);
+      }
+      if (changed) {
+        _repoFacts = merged;
+        _repoFactsVersion++;
+        _branchesVersion++;
+        if (!_disposed) notifyListeners();
+      }
+    } on Object catch (e) {
+      // A machine that cannot be read leaves the folders plain; nothing breaks.
+      debugPrint('probeRepos skipped: $e');
+    } finally {
+      _probing = false;
+    }
+  }
 
   /// Reads the branches of every repo with several open checkouts, one
   /// `worktree.list` per repo, and which of a repo's linked checkouts herdr has
@@ -288,6 +346,10 @@ class MachineConnection extends ChangeNotifier {
   /// request on a dead one would start a connection attempt of its own,
   /// outside the link's retry and back-off.
   Future<void> loadBranches({bool every = false}) async {
+    // herdr-core answers `worktree.list` with `unknown variant` and reports no
+    // provenance, so the files are asked first: the repos it cannot name are
+    // the ones the list would be missing.
+    await probeRepos();
     final reads = every
         ? [for (final p in places.anchors) (p.repoKey, p.workspaceId)]
         : [for (final g in places.repos) (g.repoKey, g.checkouts.first.id)];
@@ -302,6 +364,10 @@ class MachineConnection extends ChangeNotifier {
               test: (e) => e is HerdrApiException || e is HerdrTransportException || e is TimeoutException,
             ),
     ]);
+    // Only a round that answered for every repo counts as asked: one timed-out
+    // call would otherwise hide that repo's branch and its closed checkout for
+    // the connection's life, and the sheet would never ask again.
+    if (every && lists.every((l) => l != null)) _branchesEveryAsked = true;
     noteBranches([for (final l in lists) ...?l]);
     for (final (i, list) in lists.indexed) {
       if (list != null) _noteClosed(reads[i].$1, list);
@@ -310,6 +376,14 @@ class MachineConnection extends ChangeNotifier {
 
   final Map<String, List<WorktreeInfo>> _closed = {};
   final Map<String, String> _repoRoots = {};
+
+  bool _branchesEveryAsked = false;
+
+  /// Whether the one `every: true` read this connection needs has been made: the
+  /// start form's place sheet asks it once (a repo with one checkout is only
+  /// then named by its branch, its closed checkout only then listed). A round
+  /// that failed for every repo leaves it unset, so the next open asks again.
+  bool get branchesEveryAsked => _branchesEveryAsked;
 
   /// The linked checkouts of [repoKey] that herdr has closed, as last read
   /// (their folders are still on the machine). Empty before the first read
@@ -354,7 +428,10 @@ class MachineConnection extends ChangeNotifier {
   /// while the link is down or no repo has several checkouts, so it is asked
   /// when they come.
   void loadBranchesOnce() {
-    if (_branchesAsked || !isLive || places.repos.isEmpty) return;
+    if (_branchesAsked || !isLive) return;
+    // The repos are not known before the files are read: herdr-core reports no
+    // provenance, so asking only when `places.repos` is not empty would never
+    // ask at all, and the list would stay one pile of folders.
     _branchesAsked = true;
     unawaited(loadBranches());
   }

@@ -6,7 +6,8 @@ import '../../../data/words/plural.dart';
 
 import 'package:herdr_mobile/ui/core/kit.dart';
 
-import 'machine_field.dart' show MachineField, fieldMinHeight, shortPath;
+import '../../../data/words/place_name.dart' show shortPath;
+import 'machine_field.dart' show MachineField, fieldMinHeight;
 import 'new_agent_session_view_model.dart';
 
 /// Where in the folder's repo the session runs: the folder itself, a checkout

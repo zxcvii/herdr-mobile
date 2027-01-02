@@ -15,6 +15,7 @@ class LabeledField extends StatelessWidget {
     super.key,
     required this.label,
     this.controller,
+    this.focusNode,
     this.hint,
     this.helper,
     this.validator,
@@ -37,6 +38,10 @@ class LabeledField extends StatelessWidget {
 
   final String label;
   final TextEditingController? controller;
+
+  /// Put the caret here from outside (the place sheet's `Type a path` hands the
+  /// field back).
+  final FocusNode? focusNode;
   final String? hint;
   final String? helper;
   final FormFieldValidator<String>? validator;
@@ -84,6 +89,7 @@ class LabeledField extends StatelessWidget {
           label: label,
           child: TextFormField(
             controller: controller,
+            focusNode: focusNode,
             restorationId: restorationId,
             autofocus: autofocus,
             onFieldSubmitted: onSubmitted,

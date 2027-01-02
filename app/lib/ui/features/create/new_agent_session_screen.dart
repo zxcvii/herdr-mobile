@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/acp/agent_host.dart';
+import '../../../data/models/places_for_form.dart';
 import '../../../data/models/worktrees.dart';
 import '../../../data/repositories/agent_screens.dart';
 import '../../../data/repositories/agent_session.dart';
@@ -22,6 +23,8 @@ import '../files/files_navigation.dart';
 import 'checkout_field.dart';
 import 'machine_field.dart';
 import 'new_agent_session_view_model.dart';
+import 'place_list.dart';
+import 'place_sheet.dart';
 import 'session_prefill.dart';
 import 'session_start_support.dart' show showStartedToast;
 
@@ -70,6 +73,7 @@ class _Form extends StatefulWidget {
 class _FormState extends State<_Form> {
   final _formKey = GlobalKey<FormState>();
   final _folder = TextEditingController();
+  final _folderFocus = FocusNode();
   final _branch = TextEditingController();
   late final NewAgentSessionViewModel _vm = context.read<NewAgentSessionViewModel>();
 
@@ -117,6 +121,7 @@ class _FormState extends State<_Form> {
     _lookupTimer?.cancel();
     _vm.removeListener(_syncFolder);
     _vm.removeListener(_syncBranch);
+    _folderFocus.dispose();
     _folder.dispose();
     _branch.dispose();
     super.dispose();
@@ -163,6 +168,44 @@ class _FormState extends State<_Form> {
       _suggested = _vm.suggestBranch();
       _branch.text = _suggested;
     }
+  }
+
+  /// A tapped place fills the folder — the same thing a chip did — and the
+  /// checkout lookup runs at once, so the checkout row is there before the
+  /// person reaches for Start.
+  void _pickPlace(PlaceEntry place) {
+    _folder.text = place.path;
+    _lookUpNow();
+  }
+
+  /// A repo's `New worktree`: the folder first, then the choice, which the
+  /// view model applies when the folder's checkouts land.
+  void _startNewWorktree(String mainCheckout) {
+    _folder.text = mainCheckout;
+    _vm.preferNewWorktree(mainCheckout);
+    _lookUpNow();
+  }
+
+  Future<void> _openPlaces(NewAgentSessionViewModel vm) async {
+    // The connection, not the live machine: offline the sheet still shows what
+    // was last read (its `Open` actions are the only thing that goes inert).
+    final machine = vm.connection;
+    if (machine == null) return;
+    await openPlaceSheet(
+      context,
+      machine: machine,
+      groups: () => vm.places,
+      selected: _folder.text.trim(),
+      onPick: (place) {
+        if (mounted) _pickPlace(place);
+      },
+      onNewWorktree: (path) {
+        if (mounted) _startNewWorktree(path);
+      },
+      onTypePath: () {
+        if (mounted) _folderFocus.requestFocus();
+      },
+    );
   }
 
   Future<void> _browse(MachineConnection machine) async {
@@ -261,6 +304,7 @@ class _FormState extends State<_Form> {
                                 LabeledField(
                                   label: 'Folder',
                                   controller: _folder,
+                                  focusNode: _folderFocus,
                                   mono: true,
                                   hint: '/home/you/code/my-project',
                                   helper: 'An absolute path on the machine',
@@ -324,13 +368,17 @@ class _FormState extends State<_Form> {
                             ),
                             ListenableBuilder(
                               listenable: _folder,
-                              builder: (context, _) => RecentFolders(
-                                paths: vm.recent,
+                              builder: (context, _) => PlaceList(
+                                groups: vm.places,
                                 selected: _folder.text.trim(),
-                                onPick: (path) {
-                                  _folder.text = path;
-                                  _lookUpNow();
+                                staleLine: switch (vm.connection) {
+                                  final c? when !c.isLive =>
+                                    '${c.profile.label} is offline · these places are from the last read',
+                                  _ => null,
                                 },
+                                onPick: _pickPlace,
+                                onNewWorktree: _startNewWorktree,
+                                onShowAll: () => _openPlaces(vm),
                               ),
                             ),
                           ],

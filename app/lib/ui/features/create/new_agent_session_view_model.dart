@@ -6,6 +6,8 @@ import 'package:herdr_mobile/ui/core/kit.dart' show Dwell;
 
 import '../../../data/acp/agent_host.dart';
 import '../../../data/models/herdr_models.dart';
+import '../../../data/models/places.dart';
+import '../../../data/models/places_for_form.dart';
 import '../../../data/models/worktrees.dart';
 import '../../../data/repositories/agent_session.dart';
 import '../../../data/repositories/agent_session_settings.dart';
@@ -15,7 +17,7 @@ import '../../../data/services/herdr_api.dart';
 import '../../../data/services/herdr_transport.dart';
 import '../../../data/words/error_words.dart' show unsupportedOn;
 import 'session_prefill.dart';
-import 'session_start_support.dart' show NewSessionError, folderError, recentFolders;
+import 'session_start_support.dart' show NewSessionError, folderError;
 
 /// Null when [folder] can be the working directory of an ACP session: the
 /// agent gets it as `cwd`, and ACP wants an absolute path (a `~` would reach
@@ -73,6 +75,10 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     _agent = copied != null && agentRouteById(copied) != null ? copied : _rememberedAgent();
     _fleet.addListener(_onFleet);
     _signature = _signatureNow();
+    // The branches the board already reads (one `worktree.list` per repo with
+    // several checkouts, once per app run): free here, and the only thing the
+    // inline list asks for. A connection that is not live yet asks when it is.
+    connection?.loadBranchesOnce();
     unawaited(_probe());
   }
 
@@ -102,6 +108,16 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     for (final c in _fleet.connections)
       if (c.isLive) c,
   ];
+
+  /// The chosen machine whether or not it is live: the form still shows the
+  /// last snapshot it read (marked stale), it just cannot start anything there.
+  MachineConnection? get connection {
+    final id = _machineId;
+    for (final c in _fleet.connections) {
+      if (c.profile.id == id) return c;
+    }
+    return null;
+  }
 
   /// The chosen machine, or null when none is online (or the chosen one went
   /// offline).
@@ -143,10 +159,37 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   /// The chosen agent can be started (as far as is known).
   bool get canStart => machine != null && isAvailable(_agent) != false;
 
-  List<String> get recent {
-    final m = machine;
-    return m == null ? const [] : recentFolders(m.snapshot);
+  /// Every place the chosen machine offers, grouped by repo: what the form's
+  /// two rows and the `Open in` sheet list. Built once per snapshot (and again
+  /// when a branch is learnt), because the form rebuilds on every machine event.
+  List<PlaceGroup> get places {
+    final m = connection;
+    if (m == null) return const [];
+    // `m.places` is rebuilt when the snapshot or the machine's repo facts
+    // change: on herdr-core the groups only exist once the files have been
+    // read, so a cache keyed on the snapshot alone would keep the pile of
+    // folders it built before that.
+    if (_places == null || !identical(_placesFrom, m.places) || _placesBranches != m.branchesVersion) {
+      _placesFrom = m.places;
+      _placesBranches = m.branchesVersion;
+      _places = placesForForm(
+        m.snapshot,
+        branchOf: m.branchOf,
+        repoFacts: m.repoFacts,
+        // herdr-core names a space after the machine's user when nobody named
+        // it, and four spaces called `switch` name nothing.
+        machineUser: m.profile.username,
+      );
+    }
+    return _places!;
   }
+
+  List<PlaceGroup>? _places;
+
+  /// The connection's place index the cache was built from: it is rebuilt when
+  /// the snapshot or the repo facts change, and this cache follows it.
+  PlaceIndex? _placesFrom;
+  int _placesBranches = -1;
 
   /// The folder used last on the chosen machine; empty when none.
   String get rememberedFolder {
@@ -157,6 +200,9 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   void selectMachine(String id) {
     if (id == _machineId) return;
     _machineId = id;
+    // Another machine: its grouped repos are named by branches nobody asked
+    // this connection for yet.
+    connection?.loadBranchesOnce();
     _agent = _rememberedAgent();
     _error = null;
     _forgetCheckouts();
@@ -203,6 +249,7 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     final m = machine;
     if (m == null || agentFolderError(path) != null) return _forgetCheckouts();
     if (path == _lookedFor) return;
+    final wantNew = _preferNewFor == path;
     _forgetCheckouts();
     final mine = _lookup;
     _lookedFor = path;
@@ -211,12 +258,22 @@ class NewAgentSessionViewModel extends ChangeNotifier {
       found = await m.api.listWorktrees(cwd: path);
     } on Exception catch (e) {
       debugPrint('herdr: no checkouts for $path on ${m.profile.id}: $e');
-      if (mine == _lookup) _lookedFor = null;
+      if (mine == _lookup) {
+        _lookedFor = null;
+        // A wish is for one act; a failed read must not leave it waiting to
+        // turn a later tap on a checkout into a worktree.
+        if (_preferNewFor == path) _preferNewFor = null;
+      }
       return;
     }
-    if (mine != _lookup || _disposed || found.isEmpty) return;
+    if (mine != _lookup || _disposed || found.isEmpty) {
+      if (mine == _lookup && _preferNewFor == path) _preferNewFor = null;
+      return;
+    }
     _checkouts = found;
     m.noteBranches(found);
+    if (wantNew) _choice = const NewWorktree();
+    _preferNewFor = null;
     notifyListeners();
   }
 
@@ -229,6 +286,24 @@ class NewAgentSessionViewModel extends ChangeNotifier {
     _choice = const ThisFolder();
     if (!_disposed) notifyListeners();
   }
+
+  /// Ask for a new worktree of [folder]'s repo: chosen as soon as its checkouts
+  /// are known (the place sheet's `New worktree`, which fills the folder and
+  /// asks the machine in the same tap). Bound to that folder, so a later lookup
+  /// of another repo is not turned into a worktree by a stale wish.
+  void preferNewWorktree(String folder) {
+    _preferNewFor = trimTrailingSlash(folder.trim());
+    if (_checkouts != null && _lookedFor == _preferNewFor) {
+      chooseCheckout(const NewWorktree());
+    } else if (_lookedFor == _preferNewFor) {
+      // A lookup for this folder is already on its way and was asked before
+      // this wish existed: drop it, so the lookup that follows reads the wish
+      // instead of a silent miss.
+      _forgetCheckouts();
+    }
+  }
+
+  String? _preferNewFor;
 
   void chooseCheckout(CheckoutChoice choice) {
     if (choice == _choice) return;
@@ -503,9 +578,22 @@ class NewAgentSessionViewModel extends ChangeNotifier {
   /// The machines that can be picked, the one chosen, and what the form shows
   /// from its snapshot. A fleet that changes only in unrelated ways must not
   /// rebuild the form.
-  String _signatureNow() => '${machines.map((c) => c.profile.id).join(',')}|$_machineId|${recent.join(',')}';
+  String _signatureNow() {
+    final m = connection;
+    final places = this.places;
+    // The list itself, not just its length: a checkout that starts needing the
+    // person has to repaint the form (its row moves, its count turns loud).
+    final shape = [
+      for (final g in places)
+        for (final r in g.rows) '${r.path}:${r.title}:${r.status.index}:${r.agentCount}:${r.secondLine ?? ''}',
+    ].join(',');
+    return '${machines.map((c) => c.profile.id).join(',')}|$_machineId|${m?.branchesVersion}|$shape';
+  }
 
   void _onFleet() {
+    // Idempotent: it asks once per connection, and only once that machine is
+    // live and has a repo with several checkouts.
+    connection?.loadBranchesOnce();
     final next = _signatureNow();
     if (next == _signature) return;
     _signature = next;

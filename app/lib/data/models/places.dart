@@ -1,4 +1,5 @@
 import 'herdr_models.dart';
+import 'repo_facts.dart';
 
 /// A checkout of a repo that herdr has open as a workspace: where a folder
 /// "lives" for a person who thinks in repos and worktrees, not paths.
@@ -22,10 +23,7 @@ class Place {
   final bool isLinked;
 
   /// The folder's own name: what the person sees on disk.
-  String get checkoutName {
-    final parts = checkoutPath.split('/').where((s) => s.isNotEmpty);
-    return parts.isEmpty ? '/' : parts.last;
-  }
+  String get checkoutName => folderNameOf(checkoutPath);
 }
 
 /// The workspaces of one repo that herdr groups together.
@@ -39,31 +37,99 @@ class RepoGroup {
   final List<Workspace> checkouts;
 }
 
-String _trimSlash(String path) => path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+/// The last segment of [path]: what the person sees on disk.
+String folderNameOf(String path) {
+  final parts = path.split('/').where((s) => s.isNotEmpty);
+  return parts.isEmpty ? '/' : parts.last;
+}
+
+/// [path] without the trailing slash a pasted folder often carries, so two
+/// spellings of one folder compare equal.
+String trimTrailingSlash(String path) =>
+    path.length > 1 && path.endsWith('/') ? path.substring(0, path.length - 1) : path;
+
+/// Characters that never belong in a path the phone types into a shell.
+final controlChars = RegExp(r'[\x00-\x1f\x7f]');
+
+/// Most working directories offered as places on their own.
+const maxRecentFolders = 8;
+
+/// Working directories already in use on the machine, for one-tap reuse:
+/// distinct absolute paths, those of agents first. Newest first is herdr's
+/// order, which is what a place list wants: where I was, on top.
+List<String> recentFolders(Snapshot snapshot, {int max = maxRecentFolders}) {
+  final seen = <String>{};
+  final out = <String>[];
+  void add(Pane p) {
+    final cwd = p.cwd;
+    if (cwd == null || !cwd.startsWith('/') || cwd == '/' || controlChars.hasMatch(cwd)) {
+      return;
+    }
+    if (out.length < max && seen.add(cwd)) {
+      out.add(cwd);
+    }
+  }
+
+  for (final p in snapshot.panes) {
+    if (p.isAgent) add(p);
+  }
+  for (final p in snapshot.panes) {
+    if (!p.isAgent) add(p);
+  }
+  return out;
+}
+
+/// The facts of the checkout [cwd] is in (the deepest one that contains it).
+RepoFacts? _factsAt(String? cwd, Map<String, RepoFacts> facts) {
+  if (cwd == null || facts.isEmpty) return null;
+  final dir = trimTrailingSlash(cwd);
+  RepoFacts? best;
+  for (final f in facts.values) {
+    final inside = dir == f.path || dir.startsWith('${f.path}/');
+    if (inside && (best == null || f.path.length > best.path.length)) best = f;
+  }
+  return best;
+}
 
 /// Which repo and checkout a folder belongs to, read from the workspaces' git
-/// provenance. Built per snapshot; one instance answers every where-line, so
+/// provenance, or from the machine's own `.git` files ([repoFacts]) when herdr
+/// reports none: herdr-core sends `worktree: null` for every workspace, and then
+/// this is the only way a repo's checkouts find each other. Built per snapshot; one instance answers every where-line, so
 /// the board, the notification and the toast name a folder the same way.
 class PlaceIndex {
   PlaceIndex._(this.repos, this._places, this._groupOf, this.anchors);
 
-  factory PlaceIndex.of(Snapshot s) {
+  factory PlaceIndex.of(Snapshot s, {Map<String, RepoFacts> repoFacts = const {}}) {
     final byRepo = <String, List<Workspace>>{};
     final places = <Place>[];
     final anchors = <String, Place>{};
+    // Where each workspace works, for a workspace herdr gives no provenance:
+    // its first pane that knows its folder.
+    final cwdOf = <String, String>{};
+    for (final p in s.panes) {
+      final cwd = p.cwd;
+      if (cwd != null && cwd.isNotEmpty) cwdOf.putIfAbsent(p.workspaceId, () => cwd);
+    }
+    final nameOfRepo = <String, String>{};
+    final linkedOf = <String, bool>{};
     for (final w in s.workspaces) {
       final wt = w.worktree;
-      if (wt == null) continue;
-      byRepo.putIfAbsent(wt.repoKey, () => []).add(w);
+      final facts = wt == null ? _factsAt(cwdOf[w.id], repoFacts) : null;
+      final repoKey = wt?.repoKey ?? facts?.commonDir;
+      if (repoKey == null) continue;
+      final checkoutPath = trimTrailingSlash(wt?.checkoutPath ?? facts!.path);
       final place = Place(
-        repoKey: wt.repoKey,
-        repoName: wt.repoName,
-        checkoutPath: _trimSlash(wt.checkoutPath),
+        repoKey: repoKey,
+        repoName: wt?.repoName ?? facts!.repoName,
+        checkoutPath: checkoutPath,
         workspaceId: w.id,
-        isLinked: wt.isLinked,
+        isLinked: wt?.isLinked ?? facts!.isLinked,
       );
+      byRepo.putIfAbsent(repoKey, () => []).add(w);
       places.add(place);
-      anchors.putIfAbsent(wt.repoKey, () => place);
+      nameOfRepo[repoKey] = place.repoName;
+      linkedOf[w.id] = place.isLinked;
+      anchors.putIfAbsent(repoKey, () => place);
     }
     final repos = <RepoGroup>[];
     final groupOf = <String, RepoGroup>{};
@@ -72,8 +138,11 @@ class PlaceIndex {
       if (ws.length < 2) continue;
       final group = RepoGroup(
         repoKey: entry.key,
-        repoName: ws.first.worktree!.repoName,
-        checkouts: [...ws.where((w) => !w.worktree!.isLinked), ...ws.where((w) => w.worktree!.isLinked)],
+        repoName: nameOfRepo[entry.key] ?? folderNameOf(entry.key),
+        // The repo's own checkout first, then its linked worktrees: the same
+        // order the machine screen shows. Read from the places built above,
+        // since herdr no longer states it.
+        checkouts: [...ws.where((w) => linkedOf[w.id] == false), ...ws.where((w) => linkedOf[w.id] == true)],
       );
       repos.add(group);
       for (final w in ws) {
@@ -95,7 +164,7 @@ class PlaceIndex {
 
   /// The workspace herdr has open for the checkout at [path]; null when none.
   String? workspaceAt(String path) {
-    final dir = _trimSlash(path);
+    final dir = trimTrailingSlash(path);
     for (final p in _places) {
       if (p.checkoutPath == dir) return p.workspaceId;
     }
@@ -110,12 +179,14 @@ class PlaceIndex {
   /// Null for no cwd, a relative one, or a folder in no known checkout.
   Place? of(String? cwd) {
     if (cwd == null || !cwd.startsWith('/')) return null;
-    final dir = _trimSlash(cwd);
+    final dir = trimTrailingSlash(cwd);
     Place? best;
     for (final p in _places) {
       final path = p.checkoutPath;
       final inside = dir == path || (path == '/' ? true : dir.startsWith('$path/'));
-      if (inside && (best == null || path.length > best.checkoutPath.length)) best = p;
+      if (inside && (best == null || path.length > best.checkoutPath.length)) {
+        best = p;
+      }
     }
     return best;
   }

@@ -222,8 +222,10 @@ class _AgentsScreenState extends State<AgentsScreen> with RestorationMixin {
         SessionItem(:final session) => (session.machine, session.cwd),
       };
       if (machines.contains(machine) || !machine.isLive || machine.branchesAsked) continue;
-      final place = machine.places.of(cwd);
-      if (place != null && machine.places.groupOf(place.workspaceId) != null) machines.add(machine);
+      // Any live machine with an agent: the ask is what reads the machine's
+      // `.git` files, and on herdr-core that is the only way a repo's checkouts
+      // become a group. Once per app run per machine (`branchesAsked` above).
+      if (machine.places.of(cwd) != null || cwd != null) machines.add(machine);
     }
     if (machines.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../data/models/herdr_models.dart';
+import '../../../data/models/places.dart';
 import '../../../data/repositories/machine_connection.dart';
 import '../../../data/repositories/session_launcher.dart';
 import '../../../data/services/herdr_api.dart';
@@ -8,39 +8,14 @@ import '../../../data/words/error_words.dart';
 
 import 'package:herdr_mobile/ui/core/kit.dart';
 
-/// Most working directories offered as one-tap suggestions.
-const maxRecentFolders = 8;
-
-final _control = RegExp(r'[\x00-\x1f\x7f]');
-
 /// Null when [folder] is something herdr can open: an absolute path, `~`, or
 /// `~/...`. No control characters: `~` paths are typed into a shell.
 String? folderError(String? folder) {
   final v = folder?.trim() ?? '';
   if (v.isEmpty) return 'Choose a folder';
-  if (_control.hasMatch(v)) return 'No line breaks or control characters';
+  if (controlChars.hasMatch(v)) return 'No line breaks or control characters';
   if (!v.startsWith('/') && !isHomeFolder(v)) return 'Start with / or ~';
   return null;
-}
-
-/// Working directories already in use on the machine, for one-tap reuse:
-/// distinct absolute paths, those of agents first.
-List<String> recentFolders(Snapshot snapshot, {int max = maxRecentFolders}) {
-  final seen = <String>{};
-  final out = <String>[];
-  void add(Pane p) {
-    final cwd = p.cwd;
-    if (cwd == null || !cwd.startsWith('/') || cwd == '/' || _control.hasMatch(cwd)) return;
-    if (out.length < max && seen.add(cwd)) out.add(cwd);
-  }
-
-  for (final p in snapshot.panes) {
-    if (p.isAgent) add(p);
-  }
-  for (final p in snapshot.panes) {
-    if (!p.isAgent) add(p);
-  }
-  return out;
 }
 
 class NewSessionError {

@@ -13,7 +13,7 @@ import 'package:herdr_mobile/ui/core/kit.dart';
 
 import '../agents/agent_navigation.dart';
 import 'machine_actions.dart';
-import 'machine_field.dart' show shortPath;
+import '../../../data/words/place_name.dart' show shortPath;
 import 'new_agent_session_screen.dart';
 import 'rename_sheet.dart';
 import 'session_prefill.dart';

@@ -112,44 +112,5 @@ class MachineField extends StatelessWidget {
   }
 }
 
-/// Folders already open on the machine, one tap to reuse.
-class RecentFolders extends StatelessWidget {
-  const RecentFolders({super.key, required this.paths, required this.selected, required this.onPick});
-
-  final List<String> paths;
-  final String selected;
-  final ValueChanged<String> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    if (paths.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: Gap.hair),
-          child: Text('Open on this machine', style: Type.label.copyWith(color: context.ds.textSecondary)),
-        ),
-        Wrap(
-          spacing: Gap.sm,
-          children: [
-            for (final path in paths)
-              AppChip(label: shortPath(path), selected: path == selected, onTap: () => onPick(path)),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// `…/workspace/herdr-mobile`: the last two segments, cut from the front when
-/// still long, so a chip is never wider than the screen.
-String shortPath(String path, {int max = 26}) {
-  final parts = path.split('/').where((s) => s.isNotEmpty).toList();
-  final tail = parts.length <= 2 ? parts.join('/') : '…/${parts.sublist(parts.length - 2).join('/')}';
-  if (tail.length <= max) return tail;
-  return '…${tail.substring(tail.length - (max - 1))}';
-}
-
 /// The field's height at one line of input, matching the kit's text fields.
 const fieldMinHeight = 46.0;
