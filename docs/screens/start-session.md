@@ -47,7 +47,8 @@ Full rules: `docs/DESIGN.md`, "The place list". What the form does with it:
 - **One group per repo.** Even a repo with a single checkout is a group with a
   header and a `Main checkout` row: the row that stood alone, named by its
   folder while the next repo's said `Main checkout`, made the person compare
-  each row to learn which it was. `Other folders` holds what no repo owns.
+  each row to learn which it was. `Folders` holds what no repo owns: a folder
+  with no `.git` is not a checkout and has nothing to be grouped under.
 - **Alive first.** A group with an agent that needs the person, or is working,
   comes before folders nobody is in; then the group whose place was used most
   recently. The form shows two rows, so they are spent where work is happening.

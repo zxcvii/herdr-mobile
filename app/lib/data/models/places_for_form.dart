@@ -91,7 +91,7 @@ class PlaceGroup {
   /// `New worktree` must still start from the repo.
   final String? mainCheckout;
 
-  /// The repo's name, or the section's (`Single checkouts`, `Other folders`).
+  /// The repo's name, or the section's (`Folders`).
   final String label;
 
   final List<PlaceEntry> rows;
@@ -259,7 +259,7 @@ List<PlaceGroup> placesForForm(
   final groups = <PlaceGroup>[
     ...repoGroups,
     ...singleGroups,
-    if (folderRows.isNotEmpty) PlaceGroup(label: 'Other folders', rows: folderRows),
+    if (folderRows.isNotEmpty) PlaceGroup(label: 'Folders', rows: folderRows),
   ];
   // Which group is alive comes before which was touched last: a supervisor
   // opens this form to work where something is running, and the two rows the

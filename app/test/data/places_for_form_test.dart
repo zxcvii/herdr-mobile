@@ -60,7 +60,7 @@ void main() {
 
       final groups = placesForForm(snapshot, repoFacts: facts);
       expect(groups.first.label, 'herdr-mobile', reason: 'the two rows are spent where work is happening');
-      expect(groups.last.label, 'Other folders');
+      expect(groups.last.label, 'Folders');
     });
 
     test('the files group the checkouts into their repo', () {
@@ -175,7 +175,7 @@ void main() {
       expect(groups.last.mainCheckout, '/home/u/workspace/hb9-wf');
     });
 
-    test('a folder no repo owns is a place under Other folders', () {
+    test('a folder no repo owns is a place under Folders', () {
       final snapshot = snapshotOf(
         workspaces: [wireWorkspace('w1', worktree: primaryAt(primary), label: 'herdr-mobile')],
         panes: [wirePaneIn('p1', 'w1', 'w1:t1', cwd: notes, agent: 'omp')],
@@ -184,8 +184,8 @@ void main() {
 
       // Newest first: a pane was in this folder a moment ago, so its section is
       // the first group here.
-      final folders = groups.firstWhere((g) => g.label == 'Other folders');
-      expect(folders.label, 'Other folders');
+      final folders = groups.firstWhere((g) => g.label == 'Folders');
+      expect(folders.label, 'Folders');
       expect(folders.repoKey, isNull);
       expect([for (final r in folders.rows) r.title], ['notes']);
       expect(folders.rows.single.kind, PlaceKind.folder);
