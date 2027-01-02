@@ -1,5 +1,6 @@
 // The list inside the form: two rows, then the way into the sheet.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_mobile/data/models/herdr_models.dart' show AgentStatus, Snapshot;
 import 'package:herdr_mobile/data/models/places_for_form.dart';
@@ -79,7 +80,7 @@ Snapshot _machine() {
   );
 }
 
-Widget _app(Widget child, {double textScale = 1}) => MaterialApp(
+Widget _app(Widget child, {double textScale = 1, double width = 372}) => MaterialApp(
   theme: AppTheme.dark(),
   builder: (context, inner) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
@@ -88,7 +89,7 @@ Widget _app(Widget child, {double textScale = 1}) => MaterialApp(
   home: Scaffold(
     body: Align(
       alignment: Alignment.topLeft,
-      child: SizedBox(width: 372, child: child),
+      child: SizedBox(width: width, child: child),
     ),
   ),
 );
@@ -103,6 +104,20 @@ void main() {
     expect(find.text('Show all 10 places'), findsOneWidget);
     expect(find.text('10 places'), findsNothing, reason: 'the section header says no count');
     expect(find.text('· 4'), findsOneWidget, reason: 'the repo has four checkouts, though the cap shows two');
+  });
+
+  testWidgets('folders no repo owns sit under a header that says Folders', (tester) async {
+    // `Other folders` read as `everything we could not classify`: the section
+    // holds one kind of place, a folder with no `.git`.
+    final groups = placesForForm(_machine());
+    final folders = groups.firstWhere((g) => g.label == 'Folders');
+    expect([for (final r in folders.rows) r.kind], everyElement(PlaceKind.folder));
+
+    await tester.pumpWidget(
+      _app(PlaceGroupView(group: folders, selected: '', rail: false, onPick: (_) {}), width: 288, textScale: 1.6),
+    );
+    expect(find.text('Folders'), findsOneWidget);
+    expect(tester.renderObject<RenderParagraph>(find.text('Folders')).didExceedMaxLines, isFalse);
   });
 
   testWidgets('a tap on Show all asks for the sheet, and a tap on a place fills the folder', (tester) async {
