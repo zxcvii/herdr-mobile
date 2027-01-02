@@ -64,12 +64,17 @@ class PlaceRow extends StatelessWidget {
     final ds = context.ds;
     final closed = place.closed;
     final count = place.countLabel;
-    // At the worst width and scale (320 dp, 1.6) the count is what would push
-    // the place's own name off the row; the shape still says needs-you, and the
-    // count stays in the row's one announced sentence.
+    // At the worst width and scale (320 dp, 1.6) the trailing marks are what
+    // would push the place's own name off the row: the count yields first, and
+    // so does the tick — the wash still says which row is chosen (`Main
+    // checkout` wrapped to two lines with the tick beside it, and a row that
+    // reads `Main` over `checkout` is worse than a row whose mark is only its
+    // wash). Both stay in the row's one announced sentence.
     final narrow = MediaQuery.sizeOf(context).width < 360;
     final big = MediaQuery.textScalerOf(context).scale(Type.row.fontSize!) > Type.row.fontSize! * 1.3;
-    final showCount = count.isNotEmpty && !(narrow && big);
+    final yields = narrow && big;
+    final showCount = count.isNotEmpty && !yields;
+    final showTick = selected && !closed && !yields;
     final trailing = <Widget>[
       if (count.isNotEmpty && !showCount) Semantics(label: count, child: const SizedBox.shrink()),
       if (showCount)
@@ -87,7 +92,8 @@ class PlaceRow extends StatelessWidget {
           enabled: openEnabled && !deaf,
           onTap: () => onOpen!(place),
         ),
-      if (selected && !closed) Icon(LucideIcons.check, size: IconSize.row, color: ds.accentText),
+      if (selected && !closed && !showTick) Semantics(label: 'chosen', child: const SizedBox.shrink()),
+      if (showTick) Icon(LucideIcons.check, size: IconSize.row, color: ds.accentText),
     ];
     // A checkout herdr closed is dimmed in its shape and stepped down in its
     // words, never faded as a whole row (its words still have to be read).

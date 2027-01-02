@@ -31,6 +31,7 @@ PlaceEntry _entry({
   AgentStatus status = AgentStatus.working,
   int agents = 1,
   bool closed = false,
+  bool isLinked = true,
 }) => PlaceEntry(
   title: title,
   path: path,
@@ -41,7 +42,7 @@ PlaceEntry _entry({
   repoKey: '/w/herdr-mobile/.git',
   workspaceId: 'w2',
   branch: branch,
-  isLinked: true,
+  isLinked: isLinked,
   closed: closed,
 );
 
@@ -144,6 +145,39 @@ void main() {
     // The count yields the room, and stays in the row's one announced sentence.
     expect(find.text('2 agents'), findsNothing);
     expect(tester.getSemantics(find.byType(PlaceRow)).label, contains('2 agents'));
+  });
+
+  testWidgets('in a group at 320 dp x1.6 the chosen row still says Main checkout on one line', (tester) async {
+    // A repo with one checkout is a group of one, and the group's rail takes
+    // 9 dp off the row: with the tick beside it, `Main checkout` wrapped to
+    // `Main` over `checkout`, which reads as two places.
+    tester.view
+      ..physicalSize = const Size(320, 640) * 2
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        PlaceGroupView(
+          group: PlaceGroup(
+            label: 'amba-router',
+            repoKey: '/w/herdr-mobile/.git',
+            rows: [_entry(title: 'Main checkout', isLinked: false, branch: null, agents: 0)],
+            mainCheckout: '/w/herdr-mobile/.herdr/tab-sync',
+          ),
+          selected: '/w/herdr-mobile/.herdr/tab-sync',
+          onPick: (_) {},
+        ),
+        width: 288,
+        textScale: 1.6,
+      ),
+    );
+    expect(tester.takeException(), isNull, reason: 'no overflow at the largest scale');
+    final title = tester.renderObject<RenderParagraph>(find.text('Main checkout'));
+    expect(title.didExceedMaxLines, isFalse, reason: 'the phrase must not break into two words');
+    expect(title.size.height, lessThan(40), reason: 'one line, not two');
+    // The tick yields the room, and the row still says it is the chosen one.
+    expect(find.byIcon(LucideIcons.check), findsNothing);
+    expect(tester.getSemantics(find.byType(PressRow)).label, contains('chosen'));
   });
 
   testWidgets('a row announces the status, the place, its branch and its count', (tester) async {

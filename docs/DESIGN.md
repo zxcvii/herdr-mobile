@@ -336,12 +336,16 @@ change. Status: **stable** = a catalog entry, a semantics test and this row.
 | `DrawCheck`, `BrandMark` | `draw_check.dart`, `brand_mark.dart` | the two rare drawn moments | |
 
 **The place list.** One row per place (a herdr space's checkout, or a folder no
-repo owns), a repo's name once in a header with its count, its checkouts on one
-1 dp rail, and two rules that carry the design:
+repo owns), **one group per repo** — its own checkout and the worktrees beside
+it, in a header with its count on one 1 dp rail, even when the repo has only
+that one checkout (then the row reads `Main checkout`, the same shape as a repo
+with five) — and two rules that carry the design:
 
 - **Name what differs.** The title is the folder, or `Main checkout` for the
   repo's primary checkout (`PlaceIndex` + the same rule the machine screen
-  uses); the second line is the branch, in `Mono.small`, **only inside a repo
+  uses), wherever it stands: a repo whose only row said its folder name and
+  the next one said `Main checkout` made the person check each row to learn
+  which it was; the second line is the branch, in `Mono.small`, **only inside a repo
   with two or more open checkouts**, where the folder alone cannot tell the
   twins apart. A repo's single checkout and a plain folder get no branch line:
   a branch that decides nothing is noise, and a `Branch unknown` placeholder
@@ -363,9 +367,11 @@ repo owns), a repo's name once in a header with its count, its checkouts on one
   `accentWash` with a tick. A checkout herdr closed is dimmed in its glyph and
   stepped down in its words, carries the word `closed`, and its only action is
   `Open` — which stays, dimmed, when it cannot be used. Its glyph announces
-  `Closed`, never `Idle`. At 320 dp x1.6 the count yields the room instead of
-  the place's name (it stays in the row's one announced sentence), because the
-  loudest row still has to say which place it is.
+  `Closed`, never `Idle`. At 320 dp x1.6 the trailing marks yield the room
+  instead of the place's name: the count first, then the tick, which the wash
+  already implies (both stay in the row's one announced sentence). Why: the
+  loudest row still has to say which place it is, and with the tick beside it
+  `Main checkout` broke into `Main` over `checkout`, in a group of one.
 
 The list sits inside a form, so it shows **two places** and a
 `Show all N places` row that opens the one `Open in` sheet — the same groups,

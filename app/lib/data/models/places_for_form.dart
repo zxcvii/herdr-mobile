@@ -110,7 +110,6 @@ String placeTitle({
   required String checkoutName,
   required bool isLinked,
   String? machineUser,
-  bool inRepoGroup = true,
 }) {
   final given = label.trim();
   // A workspace's own label (herdr names it after the folder, so a name that
@@ -119,15 +118,15 @@ String placeTitle({
   // (`switch`), and four spaces called `switch` name nothing.
   final typed = given.isNotEmpty && given != checkoutName && given != repoName && given != (machineUser ?? '');
   if (typed) return given;
-  // A repo's own checkout is `Main checkout` only where a linked worktree sits
-  // beside it to be told apart from; alone, its folder is what names it.
-  if (!inRepoGroup) return checkoutName;
+  // Every repo's own checkout reads the same, whether or not a worktree sits
+  // beside it: a list where four of them say `Main checkout` and one says its
+  // folder name makes the person check each row to learn which it is.
   return isLinked ? checkoutName : 'Main checkout';
 }
 
 /// Every place the start form can offer, grouped the way a person thinks:
-/// a repo with its checkouts, then the repos with one, then the folders no
-/// repo owns.
+/// one group per repo (its own checkout and the worktrees beside it, even when
+/// that is a single row), then the folders no repo owns.
 ///
 /// [branchOf] reads the branch the machine already knows (the connection's
 /// `branchOf`), and is asked only where the branch decides something: inside a
@@ -231,9 +230,18 @@ List<PlaceGroup> placesForForm(
     );
   }
 
-  final singleRows = <PlaceEntry>[
+  // A repo with one open checkout is a group of one, not a bare row: the
+  // header names the repo once and the row says which checkout it is, which is
+  // how a repo with a worktree beside it reads. `PlaceIndex` only groups repos
+  // with two or more (the machine screen shows the rest flat), so the ones it
+  // leaves alone get their group here, from the anchor it kept for them.
+  final singleGroups = <PlaceGroup>[
     for (final place in index.anchors)
-      if (index.groupOf(place.workspaceId) == null) _entryOf(machineUser, place, workspaces, rollups, rankOf),
+      if (index.groupOf(place.workspaceId) == null)
+        () {
+          final row = _entryOf(machineUser, place, workspaces, rollups, rankOf);
+          return PlaceGroup(label: place.repoName, repoKey: place.repoKey, rows: [row], mainCheckout: row.path);
+        }(),
   ];
 
   final folderRows = <PlaceEntry>[
@@ -250,7 +258,7 @@ List<PlaceGroup> placesForForm(
 
   final groups = <PlaceGroup>[
     ...repoGroups,
-    if (singleRows.isNotEmpty) PlaceGroup(label: 'Single checkouts', rows: singleRows..sort(_byRank)),
+    ...singleGroups,
     if (folderRows.isNotEmpty) PlaceGroup(label: 'Other folders', rows: folderRows),
   ];
   // Which group is alive comes before which was touched last: a supervisor
@@ -289,7 +297,6 @@ PlaceEntry _entryOf(
       checkoutName: place.checkoutName,
       isLinked: place.isLinked,
       machineUser: machineUser,
-      inRepoGroup: false,
     ),
     path: place.checkoutPath,
     kind: PlaceKind.checkout,

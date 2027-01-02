@@ -44,6 +44,10 @@ Full rules: `docs/DESIGN.md`, "The place list". What the form does with it:
   files (read once per connection, links resolved). A workspace herdr-core
   names after the machine's user (`switch`) is not a name the person typed and
   never becomes a title.
+- **One group per repo.** Even a repo with a single checkout is a group with a
+  header and a `Main checkout` row: the row that stood alone, named by its
+  folder while the next repo's said `Main checkout`, made the person compare
+  each row to learn which it was. `Other folders` holds what no repo owns.
 - **Alive first.** A group with an agent that needs the person, or is working,
   comes before folders nobody is in; then the group whose place was used most
   recently. The form shows two rows, so they are spent where work is happening.

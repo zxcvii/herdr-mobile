@@ -148,7 +148,7 @@ void main() {
   });
 
   group('the groups a person sees', () {
-    test('a repo with several checkouts is one group, a single one is a section row', () {
+    test('every repo is one group: several checkouts or only the main one', () {
       final snapshot = snapshotOf(
         workspaces: [
           wireWorkspace('w1', worktree: primaryAt(primary), label: 'herdr-mobile'),
@@ -165,11 +165,14 @@ void main() {
       expect(groups.first.label, 'herdr-mobile');
       expect(groups.first.repoKey, isNotNull);
       expect([for (final r in groups.first.rows) r.title], ['Main checkout', 'tab-sync']);
-      expect(groups.last.label, 'Single checkouts');
-      expect(groups.last.repoKey, isNull);
-      // A repo with one open checkout has no worktree beside it to be told
-      // apart from, so its folder names it, not `Main checkout`.
-      expect([for (final r in groups.last.rows) r.title], ['hb9-wf']);
+      // A repo with one open checkout reads as a group too: its header names
+      // the repo once and its only row is `Main checkout`, the same shape as a
+      // repo whose worktrees are beside it.
+      expect(groups.last.label, 'hb9-wf');
+      expect(groups.last.repoKey, isNotNull);
+      expect(groups.last.rows, hasLength(1));
+      expect(groups.last.rows.single.title, 'Main checkout');
+      expect(groups.last.mainCheckout, '/home/u/workspace/hb9-wf');
     });
 
     test('a folder no repo owns is a place under Other folders', () {

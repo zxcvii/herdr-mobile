@@ -169,6 +169,39 @@ class _T extends FakeTransport {
   return (machine, t);
 }
 
+/// The ordinary machine: three repos, each with only its own checkout, one of
+/// them alive. Nothing linked, so every group has exactly one row.
+(MachineConnection, _T) _liveSingles() {
+  final snapshot = snapshotJson(
+    workspaces: const [(id: 'w1', label: 'herdr-mobile'), (id: 'w2', label: 'amba-router'), (id: 'w3', label: 'notes')],
+    panes: const [
+      (id: 'p1', ws: 'w1', agent: 'omp', status: 'working'),
+      (id: 'p2', ws: 'w2', agent: 'claude', status: 'done'),
+      (id: 'p3', ws: 'w3', agent: 'pi', status: 'idle'),
+    ],
+  );
+  const paths = {'w1': _herdr, 'w2': '/home/u/workspace/amba-router', 'w3': '/home/u/workspace/notes'};
+  const repos = {'w1': 'herdr-mobile', 'w2': 'amba-router'};
+  for (final w in snapshot['workspaces'] as List) {
+    final m = w as Map<String, dynamic>;
+    final path = paths[m['workspace_id']]!;
+    // `notes` has no repo at all: a folder, under its own section.
+    if (repos.containsKey(m['workspace_id'])) m['worktree'] = _primary(path, repo: repos[m['workspace_id']]!);
+  }
+  for (final p in snapshot['panes'] as List) {
+    (p as Map<String, dynamic>)['cwd'] = paths[p['workspace_id']]!;
+  }
+  final t = _T(snapshot)..answers['worktree.list'] = {'type': 'worktree_list', 'worktrees': const []};
+  final machine = MachineConnection(
+    profile: const MachineProfile(id: 'm', label: 'Switchs-MacBook-Pro', host: 'h', username: 'u'),
+    api: HerdrApi(t),
+    backoff: (_) => const Duration(hours: 1),
+    pollInterval: const Duration(hours: 1),
+  );
+  machine.start();
+  return (machine, t);
+}
+
 void main() {
   if (Platform.environment['PLACE_SHOTS'] == null) {
     test('place shots are off (set PLACE_SHOTS=1)', () {}, skip: 'set PLACE_SHOTS=1 to render PNGs');
@@ -252,6 +285,45 @@ void main() {
     machine.dispose();
   }
 
+  Future<void> singleCheckouts(WidgetTester tester, Brightness brightness, Size size, {double textScale = 1}) async {
+    final (machine, _) = _liveSingles();
+    scaleOf(tester, textScale);
+    await shoot(
+      tester,
+      Scaffold(
+        backgroundColor: brightness == Brightness.dark ? const Color(0xFF0D0E10) : const Color(0xFFFBFBFA),
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.lg, 60, Gap.lg, 0),
+            child: SizedBox(
+              width: 372,
+              child: ListenableBuilder(
+                listenable: machine,
+                builder: (context, _) => PlaceList(
+                  groups: placesForForm(machine.snapshot, branchOf: machine.branchOf),
+                  selected: _herdr,
+                  onPick: (_) {},
+                  onNewWorktree: (_) {},
+                  onShowAll: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      '$out/inline-singles-${brightness.name}-${size.width.toInt()}-x$textScale.png',
+      brightness: brightness,
+      size: size,
+      pump: (tester) async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      },
+    );
+    machine.dispose();
+  }
+
   Future<void> sheet(
     WidgetTester tester,
     Brightness brightness,
@@ -315,6 +387,15 @@ void main() {
   testWidgets('sheet dark 412 scrolled to the closed checkout', (tester) async {
     await sheet(tester, Brightness.dark, phone, scrollToClosed: true);
   });
+
+  // The ordinary machine: three repos, one checkout each, nothing linked. The
+  // form shows the alive one and the next, so the new header-per-repo shape has
+  // to carry its own weight here rather than only in a six-checkout repo.
+  for (final brightness in Brightness.values) {
+    testWidgets('inline singles ${brightness.name} 320 x1.6', (tester) async {
+      await singleCheckouts(tester, brightness, const Size(320, 640), textScale: 1.6);
+    });
+  }
 
   testWidgets('inline dark offline 412', (tester) async {
     await inline(
